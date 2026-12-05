@@ -114,6 +114,13 @@ export function getSwapAlternatives(
   );
 }
 
+export function rehydrateExercise(
+  staleOrPartial: Exercise,
+  catalog: Exercise[],
+): Exercise {
+  return catalog.find((e) => e.id === staleOrPartial.id) ?? staleOrPartial;
+}
+
 export function getMaxLadderLevel(
   ladderId: LadderId,
   exercises: Exercise[],
@@ -154,13 +161,40 @@ export function evaluateDoubleProgression(
     };
   }
 
-  const [minRep, maxRep] = slotRepRange ?? exercise.repRange ?? [8, 12];
   const latestWeights = completedSets
     .map((s) => s.weightKg ?? 0)
     .filter((w) => w > 0);
   const workingWeight =
     latestWeights.length > 0 ? Math.max(...latestWeights) : 0;
   const inc = getEquipmentIncrement(exercise, gym);
+
+  // Technique Quality Gate: never progress load on imperfect or shaky form
+  if (latest.formQuality === 'shaky') {
+    if (workingWeight > inc) {
+      const reduced = roundToStep(workingWeight * 0.9, inc);
+      return {
+        action: 'deload_for_form',
+        suggestedWeightKg: reduced,
+        deltaKg: Math.round((reduced - workingWeight) * 10) / 10,
+        reasonKey: 'coach.reason.formShaky',
+      };
+    }
+    return {
+      action: 'hold_for_form',
+      suggestedWeightKg: workingWeight > 0 ? workingWeight : undefined,
+      reasonKey: 'coach.reason.formOkay',
+    };
+  }
+
+  if (latest.formQuality === 'okay') {
+    return {
+      action: 'hold_for_form',
+      suggestedWeightKg: workingWeight > 0 ? workingWeight : undefined,
+      reasonKey: 'coach.reason.formOkay',
+    };
+  }
+
+  const [minRep, maxRep] = slotRepRange ?? exercise.repRange ?? [8, 12];
 
   const allHitTopReps = completedSets.every(
     (s) => (s.reps ?? 0) >= maxRep && s.rpe <= 8,
@@ -235,6 +269,13 @@ export function evaluateLadderProgression(
     return {
       action: 'baseline',
       reasonKey: 'coach.reason.baseline',
+    };
+  }
+
+  if (latestLog.formQuality === 'shaky' || latestLog.formQuality === 'okay') {
+    return {
+      action: 'hold_for_form',
+      reasonKey: 'coach.reason.ladderFormHold',
     };
   }
 

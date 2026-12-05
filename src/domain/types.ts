@@ -163,11 +163,14 @@ export interface SetLog {
   completed: boolean;
 }
 
+export type FormQuality = 'clean' | 'okay' | 'shaky';
+
 export interface ExerciseLog {
   slotId: string;
   exerciseId: string;
   trackingType: TrackingType;
   sets: SetLog[];
+  formQuality?: FormQuality;
   painJoint?: JointName;
   swappedFromId?: string;
   notes?: string;
@@ -210,6 +213,8 @@ export interface NutritionTargets {
 export type RecommendationAction =
   | 'increase_weight'
   | 'hold_and_add_rep'
+  | 'hold_for_form'
+  | 'deload_for_form'
   | 'deload_weight'
   | 'level_up'
   | 'keep_building'

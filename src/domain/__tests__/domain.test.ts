@@ -13,6 +13,7 @@ import {
   generateWorkoutPlan,
   getNextDayType,
   getSwapAlternatives,
+  rehydrateExercise,
   selectExerciseForSlot,
 } from '../coach';
 import {
@@ -275,6 +276,60 @@ describe('Double Progression & Ladder Engine', () => {
 
     const vol = computeSessionVolumeKg(prevSession.exercises, 75);
     expect(vol).toBe(540);
+  });
+
+  it('rehydrates stale exercise objects missing v0.2 visual metadata', () => {
+    const stale = { id: 'chest_press_machine', name: { ar: 'old', en: 'old' } } as unknown as (typeof EXERCISES)[number];
+    const hydrated = rehydrateExercise(stale, EXERCISES);
+    expect(hydrated.images).toEqual([
+      './exercises/chest_press_machine/0.jpg',
+      './exercises/chest_press_machine/1.jpg',
+    ]);
+    expect(hydrated.muscleRegions.length).toBeGreaterThan(0);
+  });
+
+  it('blocks weight progression when form quality is okay and deloads 10% on shaky form', () => {
+    const okayLog: ExerciseLog = {
+      slotId: 'pull_primary',
+      exerciseId: 'lat_pulldown',
+      trackingType: 'weight_reps',
+      formQuality: 'okay',
+      sets: [
+        { setNumber: 1, weightKg: 40, reps: 12, rpe: 7, completed: true },
+        { setNumber: 2, weightKg: 40, reps: 12, rpe: 7, completed: true },
+        { setNumber: 3, weightKg: 40, reps: 12, rpe: 7, completed: true },
+      ],
+    };
+
+    const okayRec = evaluateDoubleProgression(latPulldown, [okayLog], DEFAULT_GYM_PROFILE);
+    expect(okayRec.action).toBe('hold_for_form');
+    expect(okayRec.suggestedWeightKg).toBe(40);
+
+    const shakyLog: ExerciseLog = {
+      ...okayLog,
+      formQuality: 'shaky',
+    };
+    const shakyRec = evaluateDoubleProgression(latPulldown, [shakyLog], DEFAULT_GYM_PROFILE);
+    expect(shakyRec.action).toBe('deload_for_form');
+    expect(shakyRec.suggestedWeightKg).toBe(35); // 40 * 0.9 = 36 -> nearest 2.5 step = 35
+  });
+
+  it('blocks ladder level-up when form quality is okay or shaky', () => {
+    const deadHang = EXERCISES.find((e) => e.id === 'dead_hang')!;
+    const log: ExerciseLog = {
+      slotId: 'pull_skill',
+      exerciseId: 'dead_hang',
+      trackingType: 'time',
+      formQuality: 'okay',
+      sets: [
+        { setNumber: 1, seconds: 35, rpe: 7, completed: true },
+        { setNumber: 2, seconds: 35, rpe: 7, completed: true },
+      ],
+    };
+
+    const rec = evaluateLadderProgression(deadHang, log, 4);
+    expect(rec.action).toBe('hold_for_form');
+    expect(rec.nextLadderLevel).toBeUndefined();
   });
 });
 

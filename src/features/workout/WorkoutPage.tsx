@@ -4,11 +4,12 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Eye,
+  EyeOff,
   Minus,
   Play,
   Plus,
+  ShieldCheck,
   Square,
   Trash2,
   X,
@@ -17,7 +18,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../app/AppContext';
-import { buildExerciseVideoUrl, EXERCISES } from '../../data/exercises';
+import { EXERCISES } from '../../data/exercises';
 import { LADDER_META } from '../../data/program';
 import {
   computeSessionVolumeKg,
@@ -25,15 +26,15 @@ import {
   getSwapAlternatives,
 } from '../../domain/coach';
 import type {
+  FormQuality,
   JointName,
   Language,
   PlannedSlotExercise,
 } from '../../domain/types';
 import {
-  ExerciseMovementViewer,
+  ExerciseInlineStrip,
   ExerciseThumb,
 } from '../../ui/ExerciseVisual';
-import { MuscleDiagram } from '../../ui/MuscleDiagram';
 import { PatternGlyph } from '../../ui/PatternGlyph';
 import { RestTimerBar } from './RestTimerBar';
 
@@ -69,6 +70,7 @@ export function WorkoutPage() {
     addDraftSet,
     swapDraftExercise,
     setDraftPain,
+    setDraftFormQuality,
     discardWorkout,
     completeActiveWorkout,
     previewLevelUps,
@@ -78,8 +80,8 @@ export function WorkoutPage() {
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Inline collapsible visual form panels & warmup state
-  const [expandedForms, setExpandedForms] = useState<Record<string, boolean>>(
+  // Photos & cues are VISIBLE by default so Ahmed never has to click to see an exercise
+  const [collapsedForms, setCollapsedForms] = useState<Record<string, boolean>>(
     {},
   );
   const [warmupOpen, setWarmupOpen] = useState(false);
@@ -189,8 +191,21 @@ export function WorkoutPage() {
     );
   }
 
+  const allCollapsed = activeDraft.items.every(
+    (item) => collapsedForms[item.slot.id],
+  );
+
+  const toggleAllForms = () => {
+    const nextValue = !allCollapsed;
+    const nextMap: Record<string, boolean> = {};
+    for (const item of activeDraft.items) {
+      nextMap[item.slot.id] = nextValue;
+    }
+    setCollapsedForms(nextMap);
+  };
+
   const toggleForm = (slotId: string) => {
-    setExpandedForms((prev) => ({ ...prev, [slotId]: !prev[slotId] }));
+    setCollapsedForms((prev) => ({ ...prev, [slotId]: !prev[slotId] }));
   };
 
   const handleToggleComplete = (
@@ -310,21 +325,40 @@ export function WorkoutPage() {
         </div>
       </div>
 
-      {/* Live Elapsed + Progress Strip */}
+      {/* Live Elapsed + Progress + Global Photos Toggle */}
       <div className="surface-card rounded-[14px] p-3 space-y-2">
-        <div className="flex items-center justify-between text-[13px]">
-          <span className="text-[var(--text-secondary)]">
-            {t('workout.elapsed')}{' '}
-            <span className="font-mono-num text-[var(--text-primary)] font-medium ms-1">
-              {formatElapsed(activeDraft.startedAt, nowMs)}
+        <div className="flex items-center justify-between gap-2 text-[13px] flex-wrap">
+          <div className="flex items-center gap-3">
+            <span className="text-[var(--text-secondary)]">
+              {t('workout.elapsed')}{' '}
+              <span className="font-mono-num text-[var(--text-primary)] font-medium ms-1">
+                {formatElapsed(activeDraft.startedAt, nowMs)}
+              </span>
             </span>
-          </span>
-          <span className="font-mono-num text-[13px] text-[var(--accent)] font-medium">
-            {t('workout.progressLabel', {
-              done: completedSetsTotal,
-              total: totalSetsCount,
-            })}
-          </span>
+            <span className="font-mono-num text-[13px] text-[var(--accent)] font-medium">
+              {t('workout.progressLabel', {
+                done: completedSetsTotal,
+                total: totalSetsCount,
+              })}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleAllForms}
+            className="h-7 px-2.5 rounded-[7px] surface-raised text-[12px] text-[var(--text-secondary)] inline-flex items-center gap-1.5"
+          >
+            {allCollapsed ? (
+              <Eye size={13} strokeWidth={1.5} />
+            ) : (
+              <EyeOff size={13} strokeWidth={1.5} />
+            )}
+            <span>
+              {allCollapsed
+                ? t('workout.showAllForms')
+                : t('workout.hideAllForms')}
+            </span>
+          </button>
         </div>
         <div className="h-1.5 rounded-full bg-[var(--bg-raised)] overflow-hidden">
           <div
@@ -332,6 +366,16 @@ export function WorkoutPage() {
             style={{ width: `${progressPct}%` }}
           />
         </div>
+      </div>
+
+      {/* Technique-First Foundation Reminder */}
+      <div className="rounded-[12px] bg-[var(--bg-card)] border hairline-border px-3.5 py-2.5 flex items-center gap-2.5 text-[12px] text-[var(--text-secondary)]">
+        <ShieldCheck
+          size={17}
+          strokeWidth={1.5}
+          className="text-[var(--positive)] shrink-0"
+        />
+        <span>{t('workout.foundationBanner')}</span>
       </div>
 
       {/* Quick Collapsible Warmup Strip */}
@@ -411,7 +455,9 @@ export function WorkoutPage() {
           const ex = item.exercise;
           const inc = getEquipmentIncrement(ex, gym);
           const painJoint = activeDraft.painMap[item.slot.id];
-          const isFormOpen = Boolean(expandedForms[item.slot.id]);
+          const formQuality: FormQuality =
+            activeDraft.formMap?.[item.slot.id] ?? 'clean';
+          const isFormVisible = !collapsedForms[item.slot.id];
           const lastSummary = getLastSessionSummaryForExercise(ex.id);
 
           return (
@@ -419,55 +465,47 @@ export function WorkoutPage() {
               key={item.slot.id}
               className="surface-card rounded-[16px] p-4 space-y-3"
             >
-              {/* Card Header with Thumbnail */}
+              {/* Card Header */}
               <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-start gap-3 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => toggleForm(item.slot.id)}
-                    aria-label={t('workout.showForm')}
-                    className="shrink-0 rounded-[10px] focus:outline-none"
-                  >
-                    <ExerciseThumb exercise={ex} size="md" />
-                  </button>
-
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[11px] px-2 py-0.5 rounded-[6px] surface-raised text-[var(--text-muted)]">
-                        {t(`blocks.${item.slot.block}`)}
-                      </span>
-                      <span
-                        className={`text-[11px] px-2 py-0.5 rounded-[6px] font-medium ${
-                          item.recommendation.action === 'increase_weight' ||
-                          item.recommendation.action === 'level_up'
-                            ? 'bg-[var(--positive)]/15 text-[var(--positive)]'
-                            : item.recommendation.action === 'pain_caution' ||
-                                item.recommendation.action === 'deload_weight'
-                              ? 'bg-[var(--negative)]/15 text-[var(--negative)]'
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] px-2 py-0.5 rounded-[6px] surface-raised text-[var(--text-muted)]">
+                      {t(`blocks.${item.slot.block}`)}
+                    </span>
+                    <span
+                      className={`text-[11px] px-2 py-0.5 rounded-[6px] font-medium ${
+                        item.recommendation.action === 'increase_weight' ||
+                        item.recommendation.action === 'level_up'
+                          ? 'bg-[var(--positive)]/15 text-[var(--positive)]'
+                          : item.recommendation.action === 'pain_caution' ||
+                              item.recommendation.action === 'deload_weight' ||
+                              item.recommendation.action === 'deload_for_form'
+                            ? 'bg-[var(--negative)]/15 text-[var(--negative)]'
+                            : item.recommendation.action === 'hold_for_form'
+                              ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
                               : 'surface-raised text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {t(`coach.action.${item.recommendation.action}`)}
+                      }`}
+                    >
+                      {t(`coach.action.${item.recommendation.action}`)}
+                    </span>
+                  </div>
+                  <h2 className="text-[17px] font-semibold mt-1 leading-snug">
+                    {ex.name[lang]}
+                  </h2>
+                  <p className="text-[12px] text-[var(--text-secondary)]">
+                    {t(
+                      item.recommendation.reasonKey,
+                      item.recommendation.reasonParams ?? {},
+                    )}
+                  </p>
+                  {lastSummary && (
+                    <div className="text-[12px] text-[var(--text-muted)] mt-1">
+                      {t('workout.lastTime')}:{' '}
+                      <span className="font-mono-num text-[var(--text-secondary)]">
+                        <bdi dir="ltr">{lastSummary}</bdi>
                       </span>
                     </div>
-                    <h2 className="text-[16px] font-semibold mt-1 leading-snug">
-                      {ex.name[lang]}
-                    </h2>
-                    <p className="text-[12px] text-[var(--text-secondary)]">
-                      {t(
-                        item.recommendation.reasonKey,
-                        item.recommendation.reasonParams ?? {},
-                      )}
-                    </p>
-                    {lastSummary && (
-                      <div className="text-[12px] text-[var(--text-muted)] mt-1">
-                        {t('workout.lastTime')}:{' '}
-                        <span className="font-mono-num text-[var(--text-secondary)]">
-                          <bdi dir="ltr">{lastSummary}</bdi>
-                        </span>
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
 
                 {/* Actions */}
@@ -476,18 +514,28 @@ export function WorkoutPage() {
                     type="button"
                     onClick={() => toggleForm(item.slot.id)}
                     title={
-                      isFormOpen ? t('workout.hideForm') : t('workout.showForm')
+                      isFormVisible
+                        ? t('workout.hideForm')
+                        : t('workout.showForm')
                     }
-                    aria-label={t('workout.showForm')}
+                    aria-label={
+                      isFormVisible
+                        ? t('workout.hideForm')
+                        : t('workout.showForm')
+                    }
                     className={`h-9 px-2.5 rounded-[8px] text-[12px] font-medium flex items-center gap-1 border ${
-                      isFormOpen
+                      isFormVisible
                         ? 'bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--accent)]'
                         : 'surface-raised text-[var(--text-secondary)]'
                     }`}
                   >
-                    <Eye size={15} strokeWidth={1.5} />
+                    {isFormVisible ? (
+                      <EyeOff size={15} strokeWidth={1.5} />
+                    ) : (
+                      <Eye size={15} strokeWidth={1.5} />
+                    )}
                     <span className="hidden sm:inline">
-                      {isFormOpen
+                      {isFormVisible
                         ? t('workout.hideForm')
                         : t('workout.showForm')}
                     </span>
@@ -517,46 +565,8 @@ export function WorkoutPage() {
                 </div>
               </div>
 
-              {/* Inline Visual Form Panel (right inside workout!) */}
-              {isFormOpen && (
-                <div className="rounded-[12px] bg-[var(--bg-deepest)] border hairline-border p-3.5 space-y-3.5">
-                  <ExerciseMovementViewer exercise={ex} compact />
-                  <MuscleDiagram regions={ex.muscleRegions} />
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
-                    <div className="space-y-1.5">
-                      <div className="text-[12px] font-medium text-[var(--positive)]">
-                        {t('workout.infoCues')}
-                      </div>
-                      <ul className="space-y-1 list-disc ps-4 text-[var(--text-primary)]">
-                        {ex.cues[lang].map((c) => (
-                          <li key={c}>{c}</li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div className="space-y-1.5">
-                      <div className="text-[12px] font-medium text-[var(--negative)]">
-                        {t('workout.infoMistakes')}
-                      </div>
-                      <ul className="space-y-1 list-disc ps-4 text-[var(--text-secondary)]">
-                        {ex.mistakes[lang].map((m) => (
-                          <li key={m}>{m}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-
-                  <a
-                    href={buildExerciseVideoUrl(ex)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="h-9 px-3 rounded-[8px] surface-raised text-[12px] text-[var(--text-secondary)] inline-flex items-center gap-1.5"
-                  >
-                    <span>{t('workout.watchVideo')}</span>
-                    <ExternalLink size={14} strokeWidth={1.5} />
-                  </a>
-                </div>
-              )}
+              {/* Start->End Photos & Form Cues (Visible by default!) */}
+              {isFormVisible && <ExerciseInlineStrip exercise={ex} />}
 
               {painJoint && (
                 <div className="rounded-[10px] bg-[var(--negative)]/10 border border-[var(--negative)]/40 p-2.5 text-[12px] text-[var(--negative)] flex items-center justify-between gap-2">
@@ -581,27 +591,27 @@ export function WorkoutPage() {
                 </div>
               )}
 
-              {/* Column Headers */}
-              <div className="flex items-center justify-between gap-2 px-2.5 text-[11px] text-[var(--text-muted)]">
-                <span className="w-6 text-center">{t('workout.setCol')}</span>
-                <span className="flex-1 text-center">
+              {/* Pixel-aligned Column Headers */}
+              <div className="grid grid-cols-[24px_1fr_1fr_auto] items-center gap-2 px-2.5 text-[11px] text-[var(--text-muted)]">
+                <span className="text-center">{t('workout.setCol')}</span>
+                <span className="text-center">
                   {ex.trackingType === 'weight_reps'
                     ? t('workout.weightCol')
                     : ex.trackingType === 'assisted_or_weighted'
                       ? t('workout.assistCol')
                       : t('workout.bwTag')}
                 </span>
-                <span className="flex-1 text-center">
+                <span className="text-center">
                   {ex.trackingType === 'time'
                     ? t('workout.secondsCol')
                     : t('workout.repsCol')}
                 </span>
-                <span className="w-28 text-end">
+                <span className="w-[88px] text-center">
                   {t('workout.rpeCol')} · {t('workout.doneCol')}
                 </span>
               </div>
 
-              {/* Sets Table */}
+              {/* Sets Grid */}
               <div className="space-y-2">
                 {item.prefillSets.map((set, idx) => {
                   const holdKey = `${item.slot.id}:${idx}`;
@@ -616,220 +626,227 @@ export function WorkoutPage() {
                           : 'bg-[var(--bg-deepest)] border-[var(--border-hairline)]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="grid grid-cols-[24px_1fr_1fr_auto] items-center gap-2">
                         {/* Set index */}
-                        <span className="font-mono-num text-[13px] font-medium text-[var(--text-muted)] w-6 text-center">
+                        <span className="font-mono-num text-[13px] font-medium text-[var(--text-muted)] text-center">
                           {set.setNumber}
                         </span>
 
                         {/* Primary metric depending on trackingType */}
-                        {ex.trackingType === 'weight_reps' && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              aria-label="decrease weight"
-                              onClick={() =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  weightKg: Math.max(
-                                    0,
-                                    (set.weightKg ?? 0) - inc,
-                                  ),
-                                })
-                              }
-                              className="w-8 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
-                            >
-                              <Minus size={14} strokeWidth={1.5} />
-                            </button>
-                            <input
-                              type="number"
-                              step="0.5"
-                              inputMode="decimal"
-                              value={set.weightKg ?? 0}
-                              onChange={(e) =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  weightKg: Math.max(
-                                    0,
-                                    Number(e.target.value) || 0,
-                                  ),
-                                })
-                              }
-                              className="w-14 h-9 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
-                            />
-                            <button
-                              type="button"
-                              aria-label="increase weight"
-                              onClick={() =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  weightKg: (set.weightKg ?? 0) + inc,
-                                })
-                              }
-                              className="w-8 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
-                            >
-                              <Plus size={14} strokeWidth={1.5} />
-                            </button>
-                          </div>
-                        )}
+                        <div className="flex items-center justify-center gap-1">
+                          {ex.trackingType === 'weight_reps' && (
+                            <>
+                              <button
+                                type="button"
+                                aria-label="decrease weight"
+                                onClick={() =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    weightKg: Math.max(
+                                      0,
+                                      (set.weightKg ?? 0) - inc,
+                                    ),
+                                  })
+                                }
+                                className="w-7 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+                              >
+                                <Minus size={13} strokeWidth={1.5} />
+                              </button>
+                              <input
+                                type="number"
+                                step="0.5"
+                                inputMode="decimal"
+                                value={set.weightKg ?? 0}
+                                onChange={(e) =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    weightKg: Math.max(
+                                      0,
+                                      Number(e.target.value) || 0,
+                                    ),
+                                  })
+                                }
+                                className="w-12 h-9 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
+                              />
+                              <button
+                                type="button"
+                                aria-label="increase weight"
+                                onClick={() =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    weightKg: (set.weightKg ?? 0) + inc,
+                                  })
+                                }
+                                className="w-7 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+                              >
+                                <Plus size={13} strokeWidth={1.5} />
+                              </button>
+                            </>
+                          )}
 
-                        {ex.trackingType === 'assisted_or_weighted' && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              aria-label="decrease load"
-                              onClick={() =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  addedOrAssistedKg:
-                                    (set.addedOrAssistedKg ?? 0) - 2.5,
-                                })
-                              }
-                              className="w-8 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
-                            >
-                              <Minus size={14} strokeWidth={1.5} />
-                            </button>
-                            <input
-                              type="number"
-                              step="2.5"
-                              inputMode="decimal"
-                              value={set.addedOrAssistedKg ?? 0}
-                              onChange={(e) =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  addedOrAssistedKg:
-                                    Number(e.target.value) || 0,
-                                })
-                              }
-                              className="w-14 h-9 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
-                            />
-                            <button
-                              type="button"
-                              aria-label="increase load"
-                              onClick={() =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  addedOrAssistedKg:
-                                    (set.addedOrAssistedKg ?? 0) + 2.5,
-                                })
-                              }
-                              className="w-8 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
-                            >
-                              <Plus size={14} strokeWidth={1.5} />
-                            </button>
-                          </div>
-                        )}
+                          {ex.trackingType === 'assisted_or_weighted' && (
+                            <>
+                              <button
+                                type="button"
+                                aria-label="decrease load"
+                                onClick={() =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    addedOrAssistedKg:
+                                      (set.addedOrAssistedKg ?? 0) - 2.5,
+                                  })
+                                }
+                                className="w-7 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+                              >
+                                <Minus size={13} strokeWidth={1.5} />
+                              </button>
+                              <input
+                                type="number"
+                                step="2.5"
+                                inputMode="decimal"
+                                value={set.addedOrAssistedKg ?? 0}
+                                onChange={(e) =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    addedOrAssistedKg:
+                                      Number(e.target.value) || 0,
+                                  })
+                                }
+                                className="w-12 h-9 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
+                              />
+                              <button
+                                type="button"
+                                aria-label="increase load"
+                                onClick={() =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    addedOrAssistedKg:
+                                      (set.addedOrAssistedKg ?? 0) + 2.5,
+                                  })
+                                }
+                                className="w-7 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+                              >
+                                <Plus size={13} strokeWidth={1.5} />
+                              </button>
+                            </>
+                          )}
 
-                        {ex.trackingType === 'bodyweight_reps' && (
-                          <span className="text-[12px] px-2.5 py-1.5 rounded-[8px] surface-raised text-[var(--text-muted)]">
-                            {t('workout.bwTag')}
-                          </span>
-                        )}
+                          {(ex.trackingType === 'bodyweight_reps' ||
+                            ex.trackingType === 'time') && (
+                            <span className="text-[12px] px-2.5 py-1.5 rounded-[8px] surface-raised text-[var(--text-muted)]">
+                              {t('workout.bwTag')}
+                            </span>
+                          )}
+                        </div>
 
                         {/* Reps or Time */}
-                        {ex.trackingType === 'time' ? (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  seconds: Math.max(
-                                    5,
-                                    (set.seconds ?? 30) - 5,
-                                  ),
-                                })
-                              }
-                              className="w-8 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
-                            >
-                              <Minus size={14} strokeWidth={1.5} />
-                            </button>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              value={
-                                isHolding ? holdElapsedSec : (set.seconds ?? 30)
-                              }
-                              onChange={(e) =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  seconds: Math.max(
-                                    1,
-                                    Number(e.target.value) || 0,
-                                  ),
-                                })
-                              }
-                              className="w-14 h-9 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  seconds: (set.seconds ?? 30) + 5,
-                                })
-                              }
-                              className="w-8 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
-                            >
-                              <Plus size={14} strokeWidth={1.5} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleHoldClock(item, idx)}
-                              className={`h-9 px-2.5 rounded-[8px] text-[12px] font-medium flex items-center gap-1 ${
-                                isHolding
-                                  ? 'bg-[var(--negative)] text-white'
-                                  : 'surface-raised text-[var(--accent)]'
-                              }`}
-                            >
-                              {isHolding ? (
-                                <Square size={12} strokeWidth={1.75} />
-                              ) : (
-                                <Play size={12} strokeWidth={1.75} />
-                              )}
-                              <span>
-                                {isHolding
-                                  ? t('workout.holdTimerStop')
-                                  : t('workout.holdTimerStart')}
-                              </span>
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              aria-label="decrease reps"
-                              onClick={() =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  reps: Math.max(1, (set.reps ?? 8) - 1),
-                                })
-                              }
-                              className="w-8 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
-                            >
-                              <Minus size={14} strokeWidth={1.5} />
-                            </button>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              value={set.reps ?? 8}
-                              onChange={(e) =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  reps: Math.max(
-                                    0,
-                                    Number(e.target.value) || 0,
-                                  ),
-                                })
-                              }
-                              className="w-12 h-9 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
-                            />
-                            <button
-                              type="button"
-                              aria-label="increase reps"
-                              onClick={() =>
-                                updateDraftSet(item.slot.id, idx, {
-                                  reps: (set.reps ?? 8) + 1,
-                                })
-                              }
-                              className="w-8 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
-                            >
-                              <Plus size={14} strokeWidth={1.5} />
-                            </button>
-                          </div>
-                        )}
+                        <div className="flex items-center justify-center gap-1">
+                          {ex.trackingType === 'time' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    seconds: Math.max(
+                                      5,
+                                      (set.seconds ?? 30) - 5,
+                                    ),
+                                  })
+                                }
+                                className="w-7 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+                              >
+                                <Minus size={13} strokeWidth={1.5} />
+                              </button>
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                value={
+                                  isHolding
+                                    ? holdElapsedSec
+                                    : (set.seconds ?? 30)
+                                }
+                                onChange={(e) =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    seconds: Math.max(
+                                      1,
+                                      Number(e.target.value) || 0,
+                                    ),
+                                  })
+                                }
+                                className="w-11 h-9 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    seconds: (set.seconds ?? 30) + 5,
+                                  })
+                                }
+                                className="w-7 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+                              >
+                                <Plus size={13} strokeWidth={1.5} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={
+                                  isHolding
+                                    ? t('workout.holdTimerStop')
+                                    : t('workout.holdTimerStart')
+                                }
+                                onClick={() => handleToggleHoldClock(item, idx)}
+                                className={`h-9 w-8 rounded-[8px] flex items-center justify-center shrink-0 ${
+                                  isHolding
+                                    ? 'bg-[var(--negative)] text-white'
+                                    : 'surface-raised text-[var(--accent)]'
+                                }`}
+                              >
+                                {isHolding ? (
+                                  <Square size={12} strokeWidth={1.75} />
+                                ) : (
+                                  <Play size={12} strokeWidth={1.75} />
+                                )}
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                aria-label="decrease reps"
+                                onClick={() =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    reps: Math.max(1, (set.reps ?? 8) - 1),
+                                  })
+                                }
+                                className="w-7 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+                              >
+                                <Minus size={13} strokeWidth={1.5} />
+                              </button>
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                value={set.reps ?? 8}
+                                onChange={(e) =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    reps: Math.max(
+                                      0,
+                                      Number(e.target.value) || 0,
+                                    ),
+                                  })
+                                }
+                                className="w-11 h-9 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
+                              />
+                              <button
+                                type="button"
+                                aria-label="increase reps"
+                                onClick={() =>
+                                  updateDraftSet(item.slot.id, idx, {
+                                    reps: (set.reps ?? 8) + 1,
+                                  })
+                                }
+                                className="w-7 h-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+                              >
+                                <Plus size={13} strokeWidth={1.5} />
+                              </button>
+                            </>
+                          )}
+                        </div>
 
                         {/* RPE + Complete */}
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center justify-end gap-1.5 w-[88px]">
                           <select
                             aria-label="RPE"
                             value={set.rpe}
@@ -838,7 +855,7 @@ export function WorkoutPage() {
                                 rpe: Number(e.target.value),
                               })
                             }
-                            className="h-9 px-1.5 rounded-[8px] surface-raised font-mono-num text-[12px] text-[var(--text-secondary)] outline-none"
+                            className="h-9 w-10 px-1 rounded-[8px] surface-raised font-mono-num text-[12px] text-center text-[var(--text-secondary)] outline-none"
                           >
                             {[6, 7, 8, 9, 10].map((r) => (
                               <option key={r} value={r}>
@@ -868,14 +885,68 @@ export function WorkoutPage() {
                 })}
               </div>
 
-              <button
-                type="button"
-                onClick={() => addDraftSet(item.slot.id)}
-                className="h-9 px-3 rounded-[8px] surface-raised text-[12px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5"
-              >
-                <Plus size={14} strokeWidth={1.5} />
-                <span>{t('workout.addSet')}</span>
-              </button>
+              {/* Add Set + Technique Quality Gate */}
+              <div className="pt-1 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => addDraftSet(item.slot.id)}
+                    className="h-8 px-3 rounded-[8px] surface-raised text-[12px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5"
+                  >
+                    <Plus size={14} strokeWidth={1.5} />
+                    <span>{t('workout.addSet')}</span>
+                  </button>
+
+                  <span className="text-[12px] text-[var(--text-muted)]">
+                    {t('workout.formQualityLabel')}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'clean', label: t('workout.formClean') },
+                      { id: 'okay', label: t('workout.formOkay') },
+                      { id: 'shaky', label: t('workout.formShaky') },
+                    ] as { id: FormQuality; label: string }[]
+                  ).map((opt) => {
+                    const active = formQuality === opt.id;
+                    const activeStyle =
+                      opt.id === 'clean'
+                        ? 'bg-[var(--positive)]/15 border-[var(--positive)] text-[var(--positive)]'
+                        : opt.id === 'okay'
+                          ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--accent)]'
+                          : 'bg-[var(--negative)]/15 border-[var(--negative)] text-[var(--negative)]';
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setDraftFormQuality(item.slot.id, opt.id)
+                        }
+                        className={`h-9 rounded-[8px] border text-[12px] font-medium transition-colors duration-150 ${
+                          active
+                            ? activeStyle
+                            : 'surface-raised text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {formQuality === 'okay' && (
+                  <p className="text-[12px] text-[var(--accent)]">
+                    {t('workout.formOkayHint')}
+                  </p>
+                )}
+                {formQuality === 'shaky' && (
+                  <p className="text-[12px] text-[var(--negative)]">
+                    {t('workout.formShakyHint')}
+                  </p>
+                )}
+              </div>
             </section>
           );
         })}

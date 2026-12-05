@@ -32,6 +32,7 @@ import {
   generateWorkoutPlan,
   getMaxLadderLevel,
   getNextDayType,
+  rehydrateExercise,
 } from '../domain/coach';
 import {
   calculateNutritionTargets,
@@ -41,6 +42,7 @@ import type {
   BodyWeightLog,
   DayType,
   ExerciseLog,
+  FormQuality,
   GymProfile,
   JointName,
   LadderId,
@@ -63,6 +65,7 @@ export interface ActiveWorkoutDraft {
   items: PlannedSlotExercise[];
   swappedFromMap: Record<string, string>;
   painMap: Record<string, JointName | undefined>;
+  formMap: Record<string, FormQuality>;
 }
 
 const DRAFT_STORAGE_KEY = 'hc_active_workout_draft_v1';
@@ -107,6 +110,7 @@ interface AppContextValue {
   addDraftSet: (slotId: string) => void;
   swapDraftExercise: (slotId: string, newExerciseId: string) => void;
   setDraftPain: (slotId: string, joint: JointName | undefined) => void;
+  setDraftFormQuality: (slotId: string, quality: FormQuality) => void;
   discardWorkout: () => void;
   completeActiveWorkout: () => Promise<{
     session: WorkoutSession;
@@ -128,7 +132,14 @@ function loadPersistedDraft(): ActiveWorkoutDraft | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ActiveWorkoutDraft;
     if (!parsed || !Array.isArray(parsed.items)) return null;
-    return parsed;
+    return {
+      ...parsed,
+      formMap: parsed.formMap ?? {},
+      items: parsed.items.map((item) => ({
+        ...item,
+        exercise: rehydrateExercise(item.exercise, EXERCISES),
+      })),
+    };
   } catch {
     return null;
   }
@@ -403,6 +414,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         items,
         swappedFromMap: {},
         painMap: {},
+        formMap: {},
       });
     },
     [gym, ladders, readinessScore, sessions],
@@ -514,6 +526,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const setDraftFormQuality = useCallback(
+    (slotId: string, quality: FormQuality) => {
+      setActiveDraft((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          formMap: {
+            ...prev.formMap,
+            [slotId]: quality,
+          },
+        };
+      });
+    },
+    [],
+  );
+
   const discardWorkout = useCallback(() => {
     setActiveDraft(null);
   }, []);
@@ -535,6 +563,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           exerciseId: item.exercise.id,
           trackingType: item.exercise.trackingType,
           sets: item.prefillSets,
+          formQuality: draft.formMap?.[item.slot.id] ?? 'clean',
           painJoint: draft.painMap[item.slot.id],
         };
         const evalRec = evaluateLadderProgression(
@@ -572,6 +601,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         exerciseId: item.exercise.id,
         trackingType: item.exercise.trackingType,
         sets: item.prefillSets.filter((s) => s.completed),
+        formQuality: activeDraft.formMap?.[item.slot.id] ?? 'clean',
         painJoint: activeDraft.painMap[item.slot.id],
         swappedFromId: activeDraft.swappedFromMap[item.slot.id],
       }))
@@ -677,6 +707,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     addDraftSet,
     swapDraftExercise,
     setDraftPain,
+    setDraftFormQuality,
     discardWorkout,
     completeActiveWorkout,
     previewLevelUps,

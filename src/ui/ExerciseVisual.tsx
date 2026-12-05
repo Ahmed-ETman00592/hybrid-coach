@@ -1,7 +1,19 @@
-import { Columns2, Dumbbell, Pause, Play, Timer, Wind } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Columns2,
+  Dumbbell,
+  ExternalLink,
+  Pause,
+  Play,
+  Timer,
+  Wind,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { buildExerciseVideoUrl } from '../data/exercises';
 import type { Exercise, Language } from '../domain/types';
+import { MuscleDiagram } from './MuscleDiagram';
 
 export function ExerciseThumb({
   exercise,
@@ -14,9 +26,15 @@ export function ExerciseThumb({
   const lang = (i18n.language === 'en' ? 'en' : 'ar') as Language;
   const [errored, setErrored] = useState(false);
 
-  const dims = size === 'sm' ? 'w-14 h-11 rounded-[8px]' : 'w-20 h-14 rounded-[10px]';
+  const imgSrc = exercise.images?.[0];
+  useEffect(() => {
+    setErrored(false);
+  }, [exercise.id, imgSrc]);
 
-  if (errored || !exercise.images?.[0]) {
+  const dims =
+    size === 'sm' ? 'w-14 h-11 rounded-[8px]' : 'w-20 h-14 rounded-[10px]';
+
+  if (errored || !imgSrc) {
     return (
       <div
         className={`${dims} surface-raised flex items-center justify-center text-[var(--text-muted)] shrink-0`}
@@ -31,7 +49,7 @@ export function ExerciseThumb({
       className={`${dims} overflow-hidden bg-[#101012] border hairline-border shrink-0 relative`}
     >
       <img
-        src={exercise.images[0]}
+        src={imgSrc}
         alt={exercise.name[lang]}
         loading="lazy"
         onError={() => setErrored(true)}
@@ -65,7 +83,7 @@ export function ExerciseMovementViewer({
   const frameLabels = [t('visuals.startFrame'), t('visuals.endFrame')];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {/* Mode switcher */}
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] font-medium text-[var(--text-secondary)]">
@@ -110,7 +128,11 @@ export function ExerciseMovementViewer({
               key={idx}
               className="rounded-[12px] overflow-hidden bg-[#101012] border hairline-border relative"
             >
-              <div className={compact ? 'aspect-[4/3]' : 'aspect-[4/3]'}>
+              <div
+                className={
+                  compact ? 'aspect-[4/3] max-h-40 w-full' : 'aspect-[4/3]'
+                }
+              >
                 <img
                   src={exercise.images[idx]}
                   alt={`${exercise.name[lang]} - ${frameLabels[idx]}`}
@@ -130,7 +152,7 @@ export function ExerciseMovementViewer({
         </div>
       ) : (
         <div className="rounded-[12px] overflow-hidden bg-[#101012] border hairline-border relative">
-          <div className="aspect-[16/10] max-h-64 w-full mx-auto">
+          <div className="aspect-[16/10] max-h-56 w-full mx-auto">
             <img
               src={exercise.images[frameIndex]}
               alt={`${exercise.name[lang]} - ${frameLabels[frameIndex]}`}
@@ -195,6 +217,78 @@ export function ExerciseMovementViewer({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+export function ExerciseInlineStrip({ exercise }: { exercise: Exercise }) {
+  const { t, i18n } = useTranslation();
+  const lang = (i18n.language === 'en' ? 'en' : 'ar') as Language;
+  const [showDetails, setShowDetails] = useState(false);
+
+  return (
+    <div className="rounded-[12px] bg-[var(--bg-deepest)] border hairline-border p-3 space-y-3">
+      <ExerciseMovementViewer exercise={exercise} compact />
+
+      {/* Top 2 form cues + #1 common mistake */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
+        <div className="surface-card rounded-[10px] p-2.5 space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[var(--positive)] font-medium">
+            <CheckCircle2 size={14} strokeWidth={1.75} />
+            <span>{t('workout.doThis')}</span>
+          </div>
+          <ul className="space-y-1 text-[var(--text-primary)] list-disc ps-4">
+            {exercise.cues[lang].slice(0, 2).map((cue) => (
+              <li key={cue}>{cue}</li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="surface-card rounded-[10px] p-2.5 space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[var(--negative)] font-medium">
+            <AlertCircle size={14} strokeWidth={1.75} />
+            <span>{t('workout.avoidThis')}</span>
+          </div>
+          <ul className="space-y-1 text-[var(--text-secondary)] list-disc ps-4">
+            {exercise.mistakes[lang].slice(0, 2).map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* Expand Muscle Map & YouTube backup */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <button
+          type="button"
+          onClick={() => setShowDetails((s) => !s)}
+          className="h-8 px-2.5 rounded-[7px] surface-raised text-[12px] font-medium text-[var(--text-secondary)]"
+        >
+          {showDetails
+            ? t('workout.hideMuscleMap')
+            : t('workout.showMuscleMap')}
+        </button>
+        <a
+          href={buildExerciseVideoUrl(exercise)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="h-8 px-2.5 rounded-[7px] surface-raised text-[12px] text-[var(--text-secondary)] inline-flex items-center gap-1.5"
+        >
+          <span>{t('workout.watchVideo')}</span>
+          <ExternalLink size={13} strokeWidth={1.5} />
+        </a>
+      </div>
+
+      {showDetails && (
+        <div className="space-y-2.5">
+          <MuscleDiagram regions={exercise.muscleRegions} />
+          {exercise.cues[lang].length > 2 && (
+            <div className="text-[12px] text-[var(--text-secondary)] px-1">
+              • {exercise.cues[lang].slice(2).join(' · ')}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
