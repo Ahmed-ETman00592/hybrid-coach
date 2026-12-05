@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#141415"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#2D2D31" stroke-width="4"/>
+  <!-- Calisthenics bar & uprights -->
+  <line x1="128" y1="368" x2="128" y2="160" stroke="#EDEDED" stroke-width="26" stroke-linecap="round"/>
+  <line x1="384" y1="368" x2="384" y2="160" stroke="#EDEDED" stroke-width="26" stroke-linecap="round"/>
+  <line x1="104" y1="160" x2="408" y2="160" stroke="#E59326" stroke-width="28" stroke-linecap="round"/>
+  <!-- Rung indicators -->
+  <line x1="176" y1="244" x2="336" y2="244" stroke="#EDEDED" stroke-width="18" stroke-linecap="round" stroke-opacity="0.72"/>
+  <line x1="208" y1="312" x2="304" y2="312" stroke="#EDEDED" stroke-width="18" stroke-linecap="round" stroke-opacity="0.4"/>
+</svg>

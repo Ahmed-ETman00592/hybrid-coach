@@ -1,0 +1,588 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { EXERCISES } from '../data/exercises';
+import {
+  DEFAULT_GYM_PROFILE,
+  DEFAULT_LADDERS,
+  PPL_SLOTS,
+} from '../data/program';
+import {
+  clearAllAppData,
+  exportBackupJson,
+  importBackupJson,
+  loadAppState,
+  requestPersistentStorage,
+  saveGymRecord,
+  saveLaddersRecord,
+  saveProfileRecord,
+  saveSessionRecord,
+  upsertBodyWeightRecord,
+  upsertProteinRecord,
+} from '../db/repository';
+import {
+  computeSessionVolumeKg,
+  evaluateLadderProgression,
+  generateWorkoutPlan,
+  getMaxLadderLevel,
+  getNextDayType,
+} from '../domain/coach';
+import {
+  calculateNutritionTargets,
+  calculateSevenDayAverage,
+} from '../domain/nutrition';
+import type {
+  BodyWeightLog,
+  DayType,
+  ExerciseLog,
+  GymProfile,
+  JointName,
+  LadderId,
+  LadderState,
+  Language,
+  NutritionTargets,
+  PlannedSlotExercise,
+  ProteinLog,
+  SetLog,
+  UserProfile,
+  WorkoutSession,
+} from '../domain/types';
+import { changeAppLanguage } from '../i18n';
+
+export interface ActiveWorkoutDraft {
+  id: string;
+  dayType: DayType;
+  startedAt: string;
+  readinessScore: number;
+  items: PlannedSlotExercise[];
+  swappedFromMap: Record<string, string>;
+  painMap: Record<string, JointName | undefined>;
+}
+
+const DRAFT_STORAGE_KEY = 'hc_active_workout_draft_v1';
+
+export function getTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+interface AppContextValue {
+  ready: boolean;
+  profile: UserProfile | null;
+  gym: GymProfile;
+  ladders: LadderState;
+  sessions: WorkoutSession[];
+  bodyWeights: BodyWeightLog[];
+  proteinLogs: ProteinLog[];
+  nutritionTargets: NutritionTargets | null;
+  sevenDayAvg: { averageKg: number | null; sampleCount: number };
+  activeDraft: ActiveWorkoutDraft | null;
+  readinessScore: number;
+  setReadinessScore: (score: number) => void;
+  setLanguage: (lang: Language) => Promise<void>;
+  saveProfile: (next: UserProfile) => Promise<void>;
+  saveGym: (next: GymProfile) => Promise<void>;
+  switchCycleDay: (day: DayType) => Promise<void>;
+  logBodyWeight: (weightKg: number, dateIso?: string) => Promise<void>;
+  logProteinDelta: (deltaGrams: number, dateIso?: string) => Promise<void>;
+  toggleCaloriesOnTrack: (dateIso?: string) => Promise<void>;
+  startWorkout: (dayType: DayType) => void;
+  updateDraftSet: (
+    slotId: string,
+    setIndex: number,
+    patch: Partial<SetLog>,
+  ) => void;
+  addDraftSet: (slotId: string) => void;
+  swapDraftExercise: (slotId: string, newExerciseId: string) => void;
+  setDraftPain: (slotId: string, joint: JointName | undefined) => void;
+  discardWorkout: () => void;
+  completeActiveWorkout: () => Promise<{
+    session: WorkoutSession;
+    levelUps: { ladderId: LadderId; newLevel: number }[];
+  } | null>;
+  previewLevelUps: () => { ladderId: LadderId; newLevel: number }[];
+  exportBackup: () => Promise<string>;
+  importBackup: (jsonText: string) => Promise<void>;
+  resetAllData: () => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function loadPersistedDraft(): ActiveWorkoutDraft | null {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ActiveWorkoutDraft;
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [gym, setGym] = useState<GymProfile>(DEFAULT_GYM_PROFILE);
+  const [ladders, setLadders] = useState<LadderState>(DEFAULT_LADDERS);
+  const [sessions, setSessions] = useState<WorkoutSession[]>([]);
+  const [bodyWeights, setBodyWeights] = useState<BodyWeightLog[]>([]);
+  const [proteinLogs, setProteinLogs] = useState<ProteinLog[]>([]);
+  const [readinessScore, setReadinessScore] = useState<number>(4);
+  const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraft | null>(
+    () => (typeof window !== 'undefined' ? loadPersistedDraft() : null),
+  );
+
+  const hydrateFromDb = useCallback(async () => {
+    const state = await loadAppState();
+    setProfile(state.profile);
+    setGym(state.gym);
+    setLadders(state.ladders);
+    setSessions(state.sessions);
+    setBodyWeights(state.bodyWeights);
+    setProteinLogs(state.proteinLogs);
+    if (state.profile) {
+      changeAppLanguage(state.profile.language);
+    }
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    void hydrateFromDb();
+  }, [hydrateFromDb]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activeDraft) {
+      window.localStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify(activeDraft),
+      );
+    } else {
+      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    }
+  }, [activeDraft]);
+
+  const nutritionTargets = useMemo(() => {
+    if (!profile) return null;
+    return calculateNutritionTargets({
+      sex: profile.sex,
+      weightKg: profile.weightKg,
+      heightCm: profile.heightCm,
+      age: profile.age,
+      activityLevel: profile.activityLevel,
+      goal: profile.goal,
+    });
+  }, [profile]);
+
+  const sevenDayAvg = useMemo(
+    () => calculateSevenDayAverage(bodyWeights, getTodayIso()),
+    [bodyWeights],
+  );
+
+  const saveProfile = useCallback(async (next: UserProfile) => {
+    const normalized: UserProfile = {
+      ...next,
+      id: 'primary',
+      updatedAt: new Date().toISOString(),
+    };
+    await saveProfileRecord(normalized);
+    await requestPersistentStorage();
+    changeAppLanguage(normalized.language);
+    setProfile(normalized);
+  }, []);
+
+  const setLanguage = useCallback(
+    async (lang: Language) => {
+      changeAppLanguage(lang);
+      if (profile) {
+        await saveProfile({ ...profile, language: lang });
+      }
+    },
+    [profile, saveProfile],
+  );
+
+  const saveGym = useCallback(async (next: GymProfile) => {
+    const normalized: GymProfile = {
+      ...next,
+      id: 'default',
+      updatedAt: new Date().toISOString(),
+    };
+    await saveGymRecord(normalized);
+    setGym(normalized);
+  }, []);
+
+  const switchCycleDay = useCallback(
+    async (day: DayType) => {
+      if (!profile) return;
+      await saveProfile({ ...profile, nextDayType: day });
+    },
+    [profile, saveProfile],
+  );
+
+  const logBodyWeight = useCallback(
+    async (weightKg: number, dateIso = getTodayIso()) => {
+      if (weightKg <= 20 || weightKg > 300) return;
+      const entry: BodyWeightLog = {
+        id: dateIso,
+        dateIso,
+        weightKg: Math.round(weightKg * 10) / 10,
+      };
+      await upsertBodyWeightRecord(entry);
+      setBodyWeights((prev) => {
+        const filtered = prev.filter((item) => item.dateIso !== dateIso);
+        return [...filtered, entry].sort((a, b) =>
+          a.dateIso.localeCompare(b.dateIso),
+        );
+      });
+      if (profile) {
+        await saveProfile({ ...profile, weightKg: entry.weightKg });
+      }
+    },
+    [profile, saveProfile],
+  );
+
+  const logProteinDelta = useCallback(
+    async (deltaGrams: number, dateIso = getTodayIso()) => {
+      const existing = proteinLogs.find((p) => p.dateIso === dateIso);
+      const nextGrams = Math.max(
+        0,
+        (existing?.proteinGrams ?? 0) + deltaGrams,
+      );
+      const updated: ProteinLog = {
+        id: dateIso,
+        dateIso,
+        proteinGrams: nextGrams,
+        caloriesOnTrack: existing?.caloriesOnTrack ?? false,
+      };
+      await upsertProteinRecord(updated);
+      setProteinLogs((prev) => [
+        ...prev.filter((p) => p.dateIso !== dateIso),
+        updated,
+      ]);
+    },
+    [proteinLogs],
+  );
+
+  const toggleCaloriesOnTrack = useCallback(
+    async (dateIso = getTodayIso()) => {
+      const existing = proteinLogs.find((p) => p.dateIso === dateIso);
+      const updated: ProteinLog = {
+        id: dateIso,
+        dateIso,
+        proteinGrams: existing?.proteinGrams ?? 0,
+        caloriesOnTrack: !(existing?.caloriesOnTrack ?? false),
+      };
+      await upsertProteinRecord(updated);
+      setProteinLogs((prev) => [
+        ...prev.filter((p) => p.dateIso !== dateIso),
+        updated,
+      ]);
+    },
+    [proteinLogs],
+  );
+
+  const startWorkout = useCallback(
+    (dayType: DayType) => {
+      const items = generateWorkoutPlan({
+        dayType,
+        slots: PPL_SLOTS,
+        gym,
+        ladders,
+        exercises: EXERCISES,
+        sessions,
+        readinessScore,
+      });
+
+      setActiveDraft({
+        id: `session_${Date.now()}`,
+        dayType,
+        startedAt: new Date().toISOString(),
+        readinessScore,
+        items,
+        swappedFromMap: {},
+        painMap: {},
+      });
+    },
+    [gym, ladders, readinessScore, sessions],
+  );
+
+  const updateDraftSet = useCallback(
+    (slotId: string, setIndex: number, patch: Partial<SetLog>) => {
+      setActiveDraft((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          items: prev.items.map((item) => {
+            if (item.slot.id !== slotId) return item;
+            const nextSets = item.prefillSets.map((s, idx) =>
+              idx === setIndex ? { ...s, ...patch } : s,
+            );
+            return { ...item, prefillSets: nextSets };
+          }),
+        };
+      });
+    },
+    [],
+  );
+
+  const addDraftSet = useCallback((slotId: string) => {
+    setActiveDraft((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        items: prev.items.map((item) => {
+          if (item.slot.id !== slotId) return item;
+          const last = item.prefillSets[item.prefillSets.length - 1];
+          const newSet: SetLog = {
+            ...last,
+            setNumber: item.prefillSets.length + 1,
+            completed: false,
+          };
+          return { ...item, prefillSets: [...item.prefillSets, newSet] };
+        }),
+      };
+    });
+  }, []);
+
+  const swapDraftExercise = useCallback(
+    (slotId: string, newExerciseId: string) => {
+      const targetEx = EXERCISES.find((e) => e.id === newExerciseId);
+      if (!targetEx) return;
+      setActiveDraft((prev) => {
+        if (!prev) return null;
+        const nextSwapped = { ...prev.swappedFromMap };
+        const items = prev.items.map((item) => {
+          if (item.slot.id !== slotId) return item;
+          if (!nextSwapped[slotId]) {
+            nextSwapped[slotId] = item.exercise.id;
+          }
+          const newSets: SetLog[] = Array.from(
+            { length: item.targetSets },
+            (_, idx) => ({
+              setNumber: idx + 1,
+              weightKg:
+                targetEx.trackingType === 'weight_reps' ? 10 : undefined,
+              addedOrAssistedKg:
+                targetEx.trackingType === 'assisted_or_weighted' ? 0 : undefined,
+              reps:
+                targetEx.trackingType === 'time'
+                  ? undefined
+                  : targetEx.repRange?.[0] ?? 8,
+              seconds:
+                targetEx.trackingType === 'time'
+                  ? targetEx.timeTargetSec ?? 30
+                  : undefined,
+              rpe: 7,
+              completed: false,
+            }),
+          );
+          return {
+            ...item,
+            exercise: targetEx,
+            prefillSets: newSets,
+            recommendation: {
+              action: 'baseline' as const,
+              reasonKey: 'coach.reason.baseline',
+            },
+          };
+        });
+        return {
+          ...prev,
+          items,
+          swappedFromMap: nextSwapped,
+        };
+      });
+    },
+    [],
+  );
+
+  const setDraftPain = useCallback(
+    (slotId: string, joint: JointName | undefined) => {
+      setActiveDraft((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          painMap: {
+            ...prev.painMap,
+            [slotId]: joint,
+          },
+        };
+      });
+    },
+    [],
+  );
+
+  const discardWorkout = useCallback(() => {
+    setActiveDraft(null);
+  }, []);
+
+  const computeDraftLevelUps = useCallback(
+    (draft: ActiveWorkoutDraft): { ladderId: LadderId; newLevel: number }[] => {
+      const ups: { ladderId: LadderId; newLevel: number }[] = [];
+      const seen = new Set<LadderId>();
+
+      for (const item of draft.items) {
+        const ladderId = item.exercise.ladderId;
+        if (!ladderId || seen.has(ladderId)) continue;
+        const completedSets = item.prefillSets.filter((s) => s.completed);
+        if (completedSets.length === 0) continue;
+
+        const maxLevel = getMaxLadderLevel(ladderId, EXERCISES);
+        const log: ExerciseLog = {
+          slotId: item.slot.id,
+          exerciseId: item.exercise.id,
+          trackingType: item.exercise.trackingType,
+          sets: item.prefillSets,
+          painJoint: draft.painMap[item.slot.id],
+        };
+        const evalRec = evaluateLadderProgression(
+          item.exercise,
+          log,
+          maxLevel,
+          item.slot.repRange,
+          item.slot.timeTargetSec,
+        );
+        if (
+          evalRec.action === 'level_up' &&
+          evalRec.nextLadderLevel !== undefined &&
+          evalRec.nextLadderLevel > (ladders[ladderId] ?? 0)
+        ) {
+          seen.add(ladderId);
+          ups.push({ ladderId, newLevel: evalRec.nextLadderLevel });
+        }
+      }
+      return ups;
+    },
+    [ladders],
+  );
+
+  const previewLevelUps = useCallback(() => {
+    if (!activeDraft) return [];
+    return computeDraftLevelUps(activeDraft);
+  }, [activeDraft, computeDraftLevelUps]);
+
+  const completeActiveWorkout = useCallback(async () => {
+    if (!activeDraft) return null;
+
+    const exerciseLogs: ExerciseLog[] = activeDraft.items
+      .map((item) => ({
+        slotId: item.slot.id,
+        exerciseId: item.exercise.id,
+        trackingType: item.exercise.trackingType,
+        sets: item.prefillSets.filter((s) => s.completed),
+        painJoint: activeDraft.painMap[item.slot.id],
+        swappedFromId: activeDraft.swappedFromMap[item.slot.id],
+      }))
+      .filter((log) => log.sets.length > 0 || Boolean(log.painJoint));
+
+    const hasCompletedSet = exerciseLogs.some((l) => l.sets.length > 0);
+    if (!hasCompletedSet) return null;
+
+    const totalVolumeKg = computeSessionVolumeKg(
+      exerciseLogs,
+      profile?.weightKg ?? 75,
+    );
+
+    const session: WorkoutSession = {
+      id: activeDraft.id,
+      dateIso: getTodayIso(),
+      startedAt: activeDraft.startedAt,
+      completedAt: new Date().toISOString(),
+      dayType: activeDraft.dayType,
+      readinessScore: activeDraft.readinessScore,
+      exercises: exerciseLogs,
+      totalVolumeKg,
+    };
+
+    const levelUps = computeDraftLevelUps(activeDraft);
+    const nextLadders: LadderState = { ...ladders };
+    for (const up of levelUps) {
+      nextLadders[up.ladderId] = up.newLevel;
+    }
+
+    await saveSessionRecord(session);
+    if (levelUps.length > 0) {
+      await saveLaddersRecord(nextLadders);
+      setLadders(nextLadders);
+    }
+
+    setSessions((prev) => [session, ...prev]);
+
+    if (profile) {
+      const nextDay = getNextDayType(activeDraft.dayType);
+      await saveProfile({ ...profile, nextDayType: nextDay });
+    }
+
+    setActiveDraft(null);
+    return { session, levelUps };
+  }, [activeDraft, computeDraftLevelUps, ladders, profile, saveProfile]);
+
+  const exportBackup = useCallback(() => exportBackupJson(), []);
+
+  const importBackup = useCallback(
+    async (jsonText: string) => {
+      await importBackupJson(jsonText);
+      setActiveDraft(null);
+      await hydrateFromDb();
+    },
+    [hydrateFromDb],
+  );
+
+  const resetAllData = useCallback(async () => {
+    await clearAllAppData();
+    setActiveDraft(null);
+    await hydrateFromDb();
+  }, [hydrateFromDb]);
+
+  const value: AppContextValue = {
+    ready,
+    profile,
+    gym,
+    ladders,
+    sessions,
+    bodyWeights,
+    proteinLogs,
+    nutritionTargets,
+    sevenDayAvg,
+    activeDraft,
+    readinessScore,
+    setReadinessScore,
+    setLanguage,
+    saveProfile,
+    saveGym,
+    switchCycleDay,
+    logBodyWeight,
+    logProteinDelta,
+    toggleCaloriesOnTrack,
+    startWorkout,
+    updateDraftSet,
+    addDraftSet,
+    swapDraftExercise,
+    setDraftPain,
+    discardWorkout,
+    completeActiveWorkout,
+    previewLevelUps,
+    exportBackup,
+    importBackup,
+    resetAllData,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}

@@ -1,0 +1,439 @@
+import type {
+  CoachRecommendation,
+  DayType,
+  EquipmentId,
+  Exercise,
+  ExerciseLog,
+  GymProfile,
+  LadderId,
+  LadderState,
+  PlannedSlotExercise,
+  ProgramSlot,
+  SetLog,
+  WorkoutSession,
+} from './types';
+
+export function getNextDayType(current: DayType): DayType {
+  if (current === 'push') return 'pull';
+  if (current === 'pull') return 'legs';
+  return 'push';
+}
+
+export function isExerciseAvailable(
+  exercise: Exercise,
+  availableEquipment: EquipmentId[],
+): boolean {
+  const owned = new Set<EquipmentId>(['bodyweight', ...availableEquipment]);
+  return exercise.equipment.every((req) => owned.has(req));
+}
+
+export function getEquipmentIncrement(
+  exercise: Exercise,
+  gym: GymProfile,
+): number {
+  if (exercise.equipment.includes('barbell')) return gym.increments.barbell;
+  if (exercise.equipment.includes('dumbbells')) return gym.increments.dumbbell;
+  if (exercise.equipment.includes('cable')) return gym.increments.cable;
+  if (exercise.equipment.includes('machines')) return gym.increments.machine;
+  return 2.5;
+}
+
+function roundToStep(value: number, step: number): number {
+  if (step <= 0) return Math.round(value * 10) / 10;
+  return Math.max(0, Math.round(value / step) * step);
+}
+
+export function selectExerciseForSlot(
+  slot: ProgramSlot,
+  gym: GymProfile,
+  ladders: LadderState,
+  exercises: Exercise[],
+): Exercise {
+  const byId = new Map(exercises.map((ex) => [ex.id, ex]));
+
+  if (slot.ladderId) {
+    const targetLevel = ladders[slot.ladderId] ?? 0;
+    const ladderExercises = exercises
+      .filter((ex) => ex.ladderId === slot.ladderId)
+      .sort((a, b) => (a.ladderLevel ?? 0) - (b.ladderLevel ?? 0));
+
+    // Try exact level if available with current equipment
+    const exact = ladderExercises.find(
+      (ex) =>
+        (ex.ladderLevel ?? 0) === targetLevel &&
+        isExerciseAvailable(ex, gym.equipment),
+    );
+    if (exact) return exact;
+
+    // Otherwise nearest available rung <= targetLevel, or lowest available rung
+    const lowerOrEqual = [...ladderExercises]
+      .reverse()
+      .find(
+        (ex) =>
+          (ex.ladderLevel ?? 0) <= targetLevel &&
+          isExerciseAvailable(ex, gym.equipment),
+      );
+    if (lowerOrEqual) return lowerOrEqual;
+
+    const anyAvailableInLadder = ladderExercises.find((ex) =>
+      isExerciseAvailable(ex, gym.equipment),
+    );
+    if (anyAvailableInLadder) return anyAvailableInLadder;
+  }
+
+  for (const id of slot.candidateIds) {
+    const candidate = byId.get(id);
+    if (candidate && isExerciseAvailable(candidate, gym.equipment)) {
+      return candidate;
+    }
+  }
+
+  // Fallback to same pattern bodyweight or any available same pattern
+  const patternFallback = exercises.find(
+    (ex) =>
+      ex.pattern === slot.pattern && isExerciseAvailable(ex, gym.equipment),
+  );
+  if (patternFallback) return patternFallback;
+
+  // Guaranteed fallback from candidateIds
+  const first = byId.get(slot.candidateIds[0]);
+  if (first) return first;
+  return exercises[0];
+}
+
+export function getSwapAlternatives(
+  currentExercise: Exercise,
+  gym: GymProfile,
+  exercises: Exercise[],
+): Exercise[] {
+  return exercises.filter(
+    (ex) =>
+      ex.id !== currentExercise.id &&
+      ex.pattern === currentExercise.pattern &&
+      isExerciseAvailable(ex, gym.equipment),
+  );
+}
+
+export function getMaxLadderLevel(
+  ladderId: LadderId,
+  exercises: Exercise[],
+): number {
+  const levels = exercises
+    .filter((ex) => ex.ladderId === ladderId)
+    .map((ex) => ex.ladderLevel ?? 0);
+  return levels.length > 0 ? Math.max(...levels) : 0;
+}
+
+export function evaluateDoubleProgression(
+  exercise: Exercise,
+  recentLogs: ExerciseLog[],
+  gym: GymProfile,
+  slotRepRange?: [number, number],
+): CoachRecommendation {
+  if (recentLogs.length === 0) {
+    return {
+      action: 'baseline',
+      reasonKey: 'coach.reason.baseline',
+    };
+  }
+
+  const latest = recentLogs[0];
+  if (latest.painJoint) {
+    return {
+      action: 'pain_caution',
+      reasonKey: 'coach.reason.pain',
+      reasonParams: { joint: latest.painJoint },
+    };
+  }
+
+  const completedSets = latest.sets.filter((s) => s.completed);
+  if (completedSets.length === 0) {
+    return {
+      action: 'baseline',
+      reasonKey: 'coach.reason.baseline',
+    };
+  }
+
+  const [minRep, maxRep] = slotRepRange ?? exercise.repRange ?? [8, 12];
+  const latestWeights = completedSets
+    .map((s) => s.weightKg ?? 0)
+    .filter((w) => w > 0);
+  const workingWeight =
+    latestWeights.length > 0 ? Math.max(...latestWeights) : 0;
+  const inc = getEquipmentIncrement(exercise, gym);
+
+  const allHitTopReps = completedSets.every(
+    (s) => (s.reps ?? 0) >= maxRep && s.rpe <= 8,
+  );
+
+  if (allHitTopReps && workingWeight > 0) {
+    return {
+      action: 'increase_weight',
+      suggestedWeightKg: roundToStep(workingWeight + inc, inc),
+      deltaKg: inc,
+      reasonKey: 'coach.reason.increaseWeight',
+      reasonParams: { reps: maxRep, delta: inc },
+    };
+  }
+
+  // Check 2 consecutive failed sessions (< minRep on at least half of completed sets)
+  if (recentLogs.length >= 2) {
+    const failedLatest =
+      completedSets.filter((s) => (s.reps ?? 0) < minRep).length >=
+      Math.ceil(completedSets.length / 2);
+
+    const prevSets = recentLogs[1].sets.filter((s) => s.completed);
+    const failedPrev =
+      prevSets.length > 0 &&
+      prevSets.filter((s) => (s.reps ?? 0) < minRep).length >=
+        Math.ceil(prevSets.length / 2);
+
+    if (failedLatest && failedPrev && workingWeight > 0) {
+      const reduced = roundToStep(workingWeight * 0.9, inc);
+      return {
+        action: 'deload_weight',
+        suggestedWeightKg: reduced,
+        deltaKg: Math.round((reduced - workingWeight) * 10) / 10,
+        reasonKey: 'coach.reason.deloadWeight',
+        reasonParams: { minRep },
+      };
+    }
+  }
+
+  return {
+    action: 'hold_and_add_rep',
+    suggestedWeightKg: workingWeight > 0 ? workingWeight : undefined,
+    reasonKey: 'coach.reason.holdAddRep',
+    reasonParams: { minRep, maxRep },
+  };
+}
+
+export function evaluateLadderProgression(
+  exercise: Exercise,
+  latestLog: ExerciseLog | undefined,
+  maxLevelInLadder: number,
+  slotRepRange?: [number, number],
+  slotTimeTargetSec?: number,
+): CoachRecommendation {
+  if (!latestLog) {
+    return {
+      action: 'baseline',
+      reasonKey: 'coach.reason.baseline',
+    };
+  }
+
+  if (latestLog.painJoint) {
+    return {
+      action: 'pain_caution',
+      reasonKey: 'coach.reason.pain',
+      reasonParams: { joint: latestLog.painJoint },
+    };
+  }
+
+  const completedSets = latestLog.sets.filter((s) => s.completed);
+  if (completedSets.length === 0) {
+    return {
+      action: 'baseline',
+      reasonKey: 'coach.reason.baseline',
+    };
+  }
+
+  const currentLevel = exercise.ladderLevel ?? 0;
+  const canAdvance = currentLevel < maxLevelInLadder;
+
+  if (exercise.trackingType === 'time') {
+    const targetSec = slotTimeTargetSec ?? exercise.timeTargetSec ?? 30;
+    const hitAll = completedSets.every(
+      (s) => (s.seconds ?? 0) >= targetSec && s.rpe <= 8,
+    );
+    if (hitAll && canAdvance) {
+      return {
+        action: 'level_up',
+        nextLadderLevel: currentLevel + 1,
+        reasonKey: 'coach.reason.ladderTimeUp',
+        reasonParams: { seconds: targetSec },
+      };
+    }
+    return {
+      action: 'keep_building',
+      reasonKey: 'coach.reason.ladderKeepTime',
+      reasonParams: { seconds: targetSec },
+    };
+  }
+
+  const [, maxRep] = slotRepRange ?? exercise.repRange ?? [8, 12];
+  const hitAll = completedSets.every(
+    (s) => (s.reps ?? 0) >= maxRep && s.rpe <= 8,
+  );
+  if (hitAll && canAdvance) {
+    return {
+      action: 'level_up',
+      nextLadderLevel: currentLevel + 1,
+      reasonKey: 'coach.reason.ladderRepsUp',
+      reasonParams: { reps: maxRep },
+    };
+  }
+
+  return {
+    action: 'keep_building',
+    reasonKey: 'coach.reason.ladderKeepReps',
+    reasonParams: { reps: maxRep },
+  };
+}
+
+export function applyReadinessAdjustment(
+  baseSets: number,
+  readinessScore?: number,
+): { targetSets: number; maxRpe: number } {
+  if (readinessScore !== undefined && readinessScore <= 2) {
+    return {
+      targetSets: Math.max(2, baseSets - 1),
+      maxRpe: 7,
+    };
+  }
+  return {
+    targetSets: baseSets,
+    maxRpe: 9,
+  };
+}
+
+function getRecentExerciseLogs(
+  exerciseId: string,
+  sessions: WorkoutSession[],
+): ExerciseLog[] {
+  const sorted = [...sessions].sort((a, b) =>
+    b.completedAt.localeCompare(a.completedAt),
+  );
+  const logs: ExerciseLog[] = [];
+  for (const session of sorted) {
+    const found = session.exercises.find((e) => e.exerciseId === exerciseId);
+    if (found) logs.push(found);
+  }
+  return logs;
+}
+
+export function buildPrefillSets(
+  exercise: Exercise,
+  targetSets: number,
+  latestLog: ExerciseLog | undefined,
+  recommendation: CoachRecommendation,
+  slotRepRange?: [number, number],
+  slotTimeTargetSec?: number,
+): SetLog[] {
+  const defaultReps = slotRepRange?.[0] ?? exercise.repRange?.[0] ?? 8;
+  const defaultSec = slotTimeTargetSec ?? exercise.timeTargetSec ?? 25;
+  const prevSets = latestLog?.sets ?? [];
+
+  return Array.from({ length: targetSets }, (_, index) => {
+    const prev = prevSets[index] ?? prevSets[prevSets.length - 1];
+    const base: SetLog = {
+      setNumber: index + 1,
+      rpe: 7,
+      completed: false,
+    };
+
+    if (exercise.trackingType === 'weight_reps') {
+      base.weightKg =
+        recommendation.suggestedWeightKg ?? prev?.weightKg ?? 10;
+      base.reps = prev?.reps ?? defaultReps;
+    } else if (exercise.trackingType === 'bodyweight_reps') {
+      base.reps = prev?.reps ?? defaultReps;
+    } else if (exercise.trackingType === 'assisted_or_weighted') {
+      base.addedOrAssistedKg = prev?.addedOrAssistedKg ?? 0;
+      base.reps = prev?.reps ?? defaultReps;
+    } else if (exercise.trackingType === 'time') {
+      base.seconds = prev?.seconds ?? defaultSec;
+    }
+
+    return base;
+  });
+}
+
+export function generateWorkoutPlan(params: {
+  dayType: DayType;
+  slots: ProgramSlot[];
+  gym: GymProfile;
+  ladders: LadderState;
+  exercises: Exercise[];
+  sessions: WorkoutSession[];
+  readinessScore?: number;
+}): PlannedSlotExercise[] {
+  const daySlots = params.slots.filter((s) => s.dayType === params.dayType);
+
+  return daySlots.map((slot) => {
+    const exercise = selectExerciseForSlot(
+      slot,
+      params.gym,
+      params.ladders,
+      params.exercises,
+    );
+    const recentLogs = getRecentExerciseLogs(exercise.id, params.sessions);
+    const latestLog = recentLogs[0];
+
+    let recommendation: CoachRecommendation;
+    if (exercise.ladderId) {
+      const maxLevel = getMaxLadderLevel(exercise.ladderId, params.exercises);
+      recommendation = evaluateLadderProgression(
+        exercise,
+        latestLog,
+        maxLevel,
+        slot.repRange,
+        slot.timeTargetSec,
+      );
+    } else {
+      recommendation = evaluateDoubleProgression(
+        exercise,
+        recentLogs,
+        params.gym,
+        slot.repRange,
+      );
+    }
+
+    const { targetSets, maxRpe } = applyReadinessAdjustment(
+      slot.sets,
+      params.readinessScore,
+    );
+
+    const prefillSets = buildPrefillSets(
+      exercise,
+      targetSets,
+      latestLog,
+      recommendation,
+      slot.repRange,
+      slot.timeTargetSec,
+    );
+
+    return {
+      slot,
+      exercise,
+      targetSets,
+      maxRpe,
+      prefillSets,
+      recommendation,
+    };
+  });
+}
+
+export function computeSessionVolumeKg(
+  logs: ExerciseLog[],
+  bodyWeightKg: number,
+): number {
+  let total = 0;
+  for (const exLog of logs) {
+    for (const s of exLog.sets) {
+      if (!s.completed) continue;
+      if (exLog.trackingType === 'weight_reps') {
+        total += (s.weightKg ?? 0) * (s.reps ?? 0);
+      } else if (exLog.trackingType === 'assisted_or_weighted') {
+        const effectiveLoad = Math.max(
+          0,
+          bodyWeightKg + (s.addedOrAssistedKg ?? 0),
+        );
+        total += effectiveLoad * (s.reps ?? 0);
+      } else if (exLog.trackingType === 'bodyweight_reps') {
+        total += bodyWeightKg * 0.5 * (s.reps ?? 0);
+      }
+    }
+  }
+  return Math.round(total);
+}

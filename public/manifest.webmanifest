@@ -1,0 +1,19 @@
+{
+  "name": "Hybrid Coach — Calisthenics & PPL",
+  "short_name": "Hybrid Coach",
+  "description": "Bilingual offline-first Hybrid Calisthenics PPL & Core coach.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#141415",
+  "theme_color": "#141415",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
