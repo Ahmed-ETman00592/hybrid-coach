@@ -30,6 +30,7 @@ body {
   color: var(--text-primary);
   min-height: 100%;
   overscroll-behavior-y: contain;
+  overflow-x: hidden;
 }
 
 html[lang="ar"] body {

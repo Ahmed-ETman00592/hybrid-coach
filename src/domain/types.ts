@@ -134,6 +134,22 @@ export interface GymProfile {
   updatedAt: string;
 }
 
+export type CrowdLevel = 'quiet' | 'moderate' | 'busy';
+
+export type BreakReason =
+  | 'exams'
+  | 'travel'
+  | 'recovery'
+  | 'minor_injury'
+  | 'other';
+
+export interface VacationState {
+  active: boolean;
+  startedAtIso: string;
+  returnDateIso?: string;
+  reason: BreakReason;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -147,6 +163,8 @@ export interface UserProfile {
   daysPerWeek: 3 | 4 | 5;
   nextDayType: DayType;
   phase: 'foundation' | 'build' | 'skills';
+  crowdLevel?: CrowdLevel;
+  vacation?: VacationState | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -248,4 +266,32 @@ export interface BackupPayload {
   sessions: WorkoutSession[];
   bodyWeights: BodyWeightLog[];
   proteinLogs: ProteinLog[];
+}
+
+export interface DurationEstimate {
+  minMinutes: number;
+  maxMinutes: number;
+  warmupMinutes: number;
+  workRestMinutes: number;
+  crowdBufferMin: number;
+  crowdBufferMax: number;
+  isBusyTip: boolean;
+}
+
+export type BreakStatusKind =
+  | 'on_vacation'
+  | 'trained_today'
+  | 'rest_recommended'
+  | 'normal'
+  | 'short_break'
+  | 'medium_ramp_in'
+  | 'long_reentry';
+
+export interface BreakAnalysis {
+  status: BreakStatusKind;
+  daysSinceLast: number | null;
+  consecutiveTrainingDays: number;
+  setReduction: number;
+  loadFactor: number;
+  maxRpeCap: number;
 }

@@ -6,8 +6,10 @@ import {
   PPL_SLOTS,
 } from '../../data/program';
 import {
+  analyzeBreakStatus,
   applyReadinessAdjustment,
   computeSessionVolumeKg,
+  estimateWorkoutDuration,
   evaluateDoubleProgression,
   evaluateLadderProgression,
   generateWorkoutPlan,
@@ -330,6 +332,134 @@ describe('Double Progression & Ladder Engine', () => {
     const rec = evaluateLadderProgression(deadHang, log, 4);
     expect(rec.action).toBe('hold_for_form');
     expect(rec.nextLadderLevel).toBeUndefined();
+  });
+});
+
+describe('Duration Estimator & Break / Vacation Analysis', () => {
+  it('estimates longer ranges as gym crowd increases and shrinks remaining time as sets complete', () => {
+    const plan = generateWorkoutPlan({
+      dayType: 'push',
+      slots: PPL_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [],
+      readinessScore: 4,
+    });
+
+    const quiet = estimateWorkoutDuration(plan, 'quiet');
+    const moderate = estimateWorkoutDuration(plan, 'moderate');
+    const busy = estimateWorkoutDuration(plan, 'busy');
+
+    expect(quiet.minMinutes).toBeGreaterThanOrEqual(30);
+    expect(moderate.maxMinutes).toBeGreaterThan(quiet.maxMinutes);
+    expect(busy.maxMinutes).toBeGreaterThan(moderate.maxMinutes);
+    expect(busy.isBusyTip).toBe(true);
+
+    // Mark first 3 exercises completed
+    const partiallyDone = plan.map((item, idx) =>
+      idx < 3
+        ? {
+            ...item,
+            prefillSets: item.prefillSets.map((s) => ({
+              ...s,
+              completed: true,
+            })),
+          }
+        : item,
+    );
+    const remaining = estimateWorkoutDuration(partiallyDone, 'moderate', {
+      includeWarmup: false,
+      onlyUncompleted: true,
+    });
+    expect(remaining.maxMinutes).toBeLessThan(moderate.minMinutes);
+  });
+
+  it('detects trained_today, rest_recommended, medium_ramp_in, long_reentry, and vacation cleanly', () => {
+    const mkSession = (dateIso: string): WorkoutSession => ({
+      id: dateIso,
+      dateIso,
+      startedAt: `${dateIso}T18:00:00Z`,
+      completedAt: `${dateIso}T19:00:00Z`,
+      dayType: 'push',
+      totalVolumeKg: 1000,
+      exercises: [],
+    });
+
+    expect(
+      analyzeBreakStatus([mkSession('2026-12-05')], '2026-12-05', 4).status,
+    ).toBe('trained_today');
+
+    expect(
+      analyzeBreakStatus(
+        [
+          mkSession('2026-12-04'),
+          mkSession('2026-12-03'),
+          mkSession('2026-12-02'),
+        ],
+        '2026-12-05',
+        4,
+      ).status,
+    ).toBe('rest_recommended');
+
+    const med = analyzeBreakStatus([mkSession('2026-11-26')], '2026-12-05', 4);
+    expect(med.status).toBe('medium_ramp_in');
+    expect(med.loadFactor).toBe(0.9);
+    expect(med.setReduction).toBe(1);
+    expect(med.maxRpeCap).toBe(7);
+
+    const long = analyzeBreakStatus([mkSession('2026-11-15')], '2026-12-05', 4);
+    expect(long.status).toBe('long_reentry');
+    expect(long.loadFactor).toBe(0.85);
+    expect(long.setReduction).toBe(1);
+
+    const vac = analyzeBreakStatus([], '2026-12-05', 4, {
+      active: true,
+      startedAtIso: '2026-12-03',
+      reason: 'exams',
+    });
+    expect(vac.status).toBe('on_vacation');
+  });
+
+  it('applies breakAnalysis loadFactor and setReduction in generateWorkoutPlan', () => {
+    const prevSession: WorkoutSession = {
+      id: 's_prev',
+      dateIso: '2026-11-25',
+      startedAt: '2026-11-25T18:00:00Z',
+      completedAt: '2026-11-25T19:00:00Z',
+      dayType: 'pull',
+      totalVolumeKg: 1200,
+      exercises: [
+        {
+          slotId: 'pull_primary',
+          exerciseId: 'lat_pulldown',
+          trackingType: 'weight_reps',
+          formQuality: 'clean',
+          sets: [
+            { setNumber: 1, weightKg: 40, reps: 10, rpe: 8, completed: true },
+            { setNumber: 2, weightKg: 40, reps: 10, rpe: 8, completed: true },
+            { setNumber: 3, weightKg: 40, reps: 10, rpe: 8, completed: true },
+          ],
+        },
+      ],
+    };
+
+    const brk = analyzeBreakStatus([prevSession], '2026-12-05', 4); // 10 days -> medium_ramp_in
+    const plan = generateWorkoutPlan({
+      dayType: 'pull',
+      slots: PPL_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [prevSession],
+      readinessScore: 4,
+      breakAnalysis: brk,
+    });
+
+    // 3 base sets - 1 setReduction = 2 sets; 40kg * 0.9 = 36 -> nearest 2.5 cable step = 35kg
+    expect(plan[0].targetSets).toBe(2);
+    expect(plan[0].maxRpe).toBe(7);
+    expect(plan[0].prefillSets[0].weightKg).toBe(35);
   });
 });
 

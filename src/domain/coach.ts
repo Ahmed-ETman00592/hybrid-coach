@@ -1,6 +1,9 @@
 import type {
+  BreakAnalysis,
   CoachRecommendation,
+  CrowdLevel,
   DayType,
+  DurationEstimate,
   EquipmentId,
   Exercise,
   ExerciseLog,
@@ -10,6 +13,7 @@ import type {
   PlannedSlotExercise,
   ProgramSlot,
   SetLog,
+  VacationState,
   WorkoutSession,
 } from './types';
 
@@ -398,6 +402,7 @@ export function generateWorkoutPlan(params: {
   exercises: Exercise[];
   sessions: WorkoutSession[];
   readinessScore?: number;
+  breakAnalysis?: BreakAnalysis;
 }): PlannedSlotExercise[] {
   const daySlots = params.slots.filter((s) => s.dayType === params.dayType);
 
@@ -430,12 +435,19 @@ export function generateWorkoutPlan(params: {
       );
     }
 
-    const { targetSets, maxRpe } = applyReadinessAdjustment(
+    const readinessAdj = applyReadinessAdjustment(
       slot.sets,
       params.readinessScore,
     );
+    const readinessDrop = slot.sets - readinessAdj.targetSets;
+    const breakDrop = params.breakAnalysis?.setReduction ?? 0;
+    const targetSets = Math.max(2, slot.sets - Math.max(readinessDrop, breakDrop));
+    const maxRpe = Math.min(
+      readinessAdj.maxRpe,
+      params.breakAnalysis?.maxRpeCap ?? 9,
+    );
 
-    const prefillSets = buildPrefillSets(
+    let prefillSets = buildPrefillSets(
       exercise,
       targetSets,
       latestLog,
@@ -443,6 +455,18 @@ export function generateWorkoutPlan(params: {
       slot.repRange,
       slot.timeTargetSec,
     );
+
+    const loadFactor = params.breakAnalysis?.loadFactor ?? 1;
+    if (loadFactor < 1 && exercise.trackingType === 'weight_reps') {
+      const inc = getEquipmentIncrement(exercise, params.gym);
+      prefillSets = prefillSets.map((s) => ({
+        ...s,
+        weightKg:
+          s.weightKg && s.weightKg > 0
+            ? roundToStep(s.weightKg * loadFactor, inc)
+            : s.weightKg,
+      }));
+    }
 
     return {
       slot,
@@ -453,6 +477,227 @@ export function generateWorkoutPlan(params: {
       recommendation,
     };
   });
+}
+
+const SHARED_EQUIPMENT: EquipmentId[] = [
+  'machines',
+  'cable',
+  'bench',
+  'barbell',
+];
+
+export function estimateWorkoutDuration(
+  items: PlannedSlotExercise[],
+  crowdLevel: CrowdLevel,
+  options?: { includeWarmup?: boolean; onlyUncompleted?: boolean },
+): DurationEstimate {
+  const includeWarmup = options?.includeWarmup ?? true;
+  const onlyUncompleted = options?.onlyUncompleted ?? false;
+
+  let activeExercisesCount = 0;
+  let equipmentWaitCount = 0;
+  let totalWorkMin = 0;
+  let totalRestMin = 0;
+
+  for (const item of items) {
+    const setsCount = onlyUncompleted
+      ? item.prefillSets.filter((s) => !s.completed).length
+      : item.targetSets;
+    if (setsCount <= 0) continue;
+
+    activeExercisesCount++;
+    if (item.exercise.equipment.some((eq) => SHARED_EQUIPMENT.includes(eq))) {
+      equipmentWaitCount++;
+    }
+
+    const perSetMin =
+      item.exercise.trackingType === 'time'
+        ? ((item.slot.timeTargetSec ?? item.exercise.timeTargetSec ?? 30) +
+            15) /
+          60
+        : 0.75;
+
+    totalWorkMin += setsCount * perSetMin;
+    totalRestMin += Math.max(0, setsCount - 1) * (item.slot.restSeconds / 60);
+  }
+
+  const warmupMinutes = includeWarmup && activeExercisesCount > 0 ? 6 : 0;
+  const transitionsMin = Math.max(0, activeExercisesCount - 1) * 1.5;
+  const workRestMinutes = Math.round(totalWorkMin + totalRestMin + transitionsMin);
+
+  let crowdBufferMin = 0;
+  let crowdBufferMax = 0;
+  if (activeExercisesCount > 0) {
+    if (crowdLevel === 'quiet') {
+      crowdBufferMin = 0;
+      crowdBufferMax = Math.round(activeExercisesCount * 0.6);
+    } else if (crowdLevel === 'moderate') {
+      crowdBufferMin = Math.round(equipmentWaitCount * 1.5);
+      crowdBufferMax = Math.round(equipmentWaitCount * 3);
+    } else {
+      crowdBufferMin = Math.round(equipmentWaitCount * 3.5);
+      crowdBufferMax = Math.round(equipmentWaitCount * 6);
+    }
+  }
+
+  if (onlyUncompleted && activeExercisesCount === 0) {
+    return {
+      minMinutes: 0,
+      maxMinutes: 0,
+      warmupMinutes: 0,
+      workRestMinutes: 0,
+      crowdBufferMin: 0,
+      crowdBufferMax: 0,
+      isBusyTip: false,
+    };
+  }
+
+  const minMinutes = Math.max(
+    onlyUncompleted ? 2 : 5,
+    Math.round(warmupMinutes + workRestMinutes + crowdBufferMin),
+  );
+  const maxMinutes = Math.max(
+    minMinutes + 4,
+    Math.round(warmupMinutes + workRestMinutes + crowdBufferMax + 4),
+  );
+
+  return {
+    minMinutes,
+    maxMinutes,
+    warmupMinutes,
+    workRestMinutes,
+    crowdBufferMin,
+    crowdBufferMax,
+    isBusyTip: crowdLevel === 'busy' && equipmentWaitCount >= 2,
+  };
+}
+
+function parseIsoUtcMs(dateIso: string): number {
+  const [y, m, d] = dateIso.split('-').map(Number);
+  return Date.UTC(y, (m || 1) - 1, d || 1);
+}
+
+function diffDaysIso(olderIso: string, newerIso: string): number {
+  const msPerDay = 24 * 60 * 60 * 1000;
+  return Math.round(
+    (parseIsoUtcMs(newerIso) - parseIsoUtcMs(olderIso)) / msPerDay,
+  );
+}
+
+export function analyzeBreakStatus(
+  sessions: WorkoutSession[],
+  todayIso: string,
+  daysPerWeek: number,
+  vacation?: VacationState | null,
+): BreakAnalysis {
+  if (vacation?.active) {
+    const daysSinceStart = Math.max(
+      0,
+      diffDaysIso(vacation.startedAtIso, todayIso),
+    );
+    return {
+      status: 'on_vacation',
+      daysSinceLast: daysSinceStart,
+      consecutiveTrainingDays: 0,
+      setReduction: daysSinceStart >= 7 ? 1 : 0,
+      loadFactor: daysSinceStart >= 14 ? 0.85 : daysSinceStart >= 7 ? 0.9 : 1,
+      maxRpeCap: daysSinceStart >= 7 ? 7 : 9,
+    };
+  }
+
+  if (sessions.length === 0) {
+    return {
+      status: 'normal',
+      daysSinceLast: null,
+      consecutiveTrainingDays: 0,
+      setReduction: 0,
+      loadFactor: 1,
+      maxRpeCap: 9,
+    };
+  }
+
+  const uniqueDates = Array.from(
+    new Set(sessions.map((s) => s.dateIso)),
+  ).sort((a, b) => b.localeCompare(a));
+
+  const latestDateIso = uniqueDates[0];
+  const daysSinceLast = Math.max(0, diffDaysIso(latestDateIso, todayIso));
+
+  // Count consecutive days ending at latestDateIso
+  let consecutiveTrainingDays = 1;
+  for (let i = 1; i < uniqueDates.length; i++) {
+    const gap = diffDaysIso(uniqueDates[i], uniqueDates[i - 1]);
+    if (gap === 1) {
+      consecutiveTrainingDays++;
+    } else {
+      break;
+    }
+  }
+
+  if (daysSinceLast === 0) {
+    return {
+      status: 'trained_today',
+      daysSinceLast: 0,
+      consecutiveTrainingDays,
+      setReduction: 0,
+      loadFactor: 1,
+      maxRpeCap: 9,
+    };
+  }
+
+  if (daysSinceLast >= 14) {
+    return {
+      status: 'long_reentry',
+      daysSinceLast,
+      consecutiveTrainingDays: 0,
+      setReduction: 1,
+      loadFactor: 0.85,
+      maxRpeCap: 7,
+    };
+  }
+
+  if (daysSinceLast >= 7) {
+    return {
+      status: 'medium_ramp_in',
+      daysSinceLast,
+      consecutiveTrainingDays: 0,
+      setReduction: 1,
+      loadFactor: 0.9,
+      maxRpeCap: 7,
+    };
+  }
+
+  if (daysSinceLast >= 4) {
+    return {
+      status: 'short_break',
+      daysSinceLast,
+      consecutiveTrainingDays: 0,
+      setReduction: 0,
+      loadFactor: 1,
+      maxRpeCap: 8,
+    };
+  }
+
+  const streakThreshold = daysPerWeek <= 3 ? 2 : 3;
+  if (daysSinceLast === 1 && consecutiveTrainingDays >= streakThreshold) {
+    return {
+      status: 'rest_recommended',
+      daysSinceLast,
+      consecutiveTrainingDays,
+      setReduction: 0,
+      loadFactor: 1,
+      maxRpeCap: 9,
+    };
+  }
+
+  return {
+    status: 'normal',
+    daysSinceLast,
+    consecutiveTrainingDays,
+    setReduction: 0,
+    loadFactor: 1,
+    maxRpeCap: 9,
+  };
 }
 
 export function computeSessionVolumeKg(

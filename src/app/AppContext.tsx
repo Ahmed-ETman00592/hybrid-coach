@@ -27,6 +27,7 @@ import {
   upsertProteinRecord,
 } from '../db/repository';
 import {
+  analyzeBreakStatus,
   computeSessionVolumeKg,
   evaluateLadderProgression,
   generateWorkoutPlan,
@@ -40,6 +41,9 @@ import {
 } from '../domain/nutrition';
 import type {
   BodyWeightLog,
+  BreakAnalysis,
+  BreakReason,
+  CrowdLevel,
   DayType,
   ExerciseLog,
   FormQuality,
@@ -53,6 +57,7 @@ import type {
   ProteinLog,
   SetLog,
   UserProfile,
+  VacationState,
   WorkoutSession,
 } from '../domain/types';
 import { changeAppLanguage } from '../i18n';
@@ -89,6 +94,12 @@ interface AppContextValue {
   proteinLogs: ProteinLog[];
   nutritionTargets: NutritionTargets | null;
   sevenDayAvg: { averageKg: number | null; sampleCount: number };
+  crowdLevel: CrowdLevel;
+  setCrowdLevel: (level: CrowdLevel) => Promise<void>;
+  vacation: VacationState | null;
+  breakAnalysis: BreakAnalysis;
+  startVacation: (reason: BreakReason, returnDateIso?: string) => Promise<void>;
+  endVacation: () => Promise<void>;
   activeDraft: ActiveWorkoutDraft | null;
   readinessScore: number;
   setReadinessScore: (score: number) => void;
@@ -284,6 +295,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [isDemoMode, ladders],
   );
 
+  const crowdLevel: CrowdLevel = profile?.crowdLevel ?? 'moderate';
+  const vacation: VacationState | null = profile?.vacation ?? null;
+
+  const breakAnalysis = useMemo(
+    () =>
+      analyzeBreakStatus(
+        sessions,
+        getTodayIso(),
+        profile?.daysPerWeek ?? 4,
+        vacation,
+      ),
+    [sessions, profile?.daysPerWeek, vacation],
+  );
+
+  const setCrowdLevel = useCallback(
+    async (level: CrowdLevel) => {
+      if (!profile) return;
+      await saveProfile({ ...profile, crowdLevel: level });
+    },
+    [profile, saveProfile],
+  );
+
+  const startVacation = useCallback(
+    async (reason: BreakReason, returnDateIso?: string) => {
+      if (!profile) return;
+      await saveProfile({
+        ...profile,
+        vacation: {
+          active: true,
+          startedAtIso: getTodayIso(),
+          returnDateIso: returnDateIso || undefined,
+          reason,
+        },
+      });
+    },
+    [profile, saveProfile],
+  );
+
+  const endVacation = useCallback(async () => {
+    if (!profile) return;
+    await saveProfile({
+      ...profile,
+      vacation: null,
+    });
+  }, [profile, saveProfile]);
+
   const switchCycleDay = useCallback(
     async (day: DayType) => {
       if (!profile) return;
@@ -404,6 +461,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         exercises: EXERCISES,
         sessions,
         readinessScore,
+        breakAnalysis,
       });
 
       setActiveDraft({
@@ -417,7 +475,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         formMap: {},
       });
     },
-    [gym, ladders, readinessScore, sessions],
+    [breakAnalysis, gym, ladders, readinessScore, sessions],
   );
 
   const updateDraftSet = useCallback(
@@ -646,7 +704,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (profile) {
       const nextDay = getNextDayType(activeDraft.dayType);
-      await saveProfile({ ...profile, nextDayType: nextDay });
+      await saveProfile({ ...profile, nextDayType: nextDay, vacation: null });
     }
 
     setActiveDraft(null);
@@ -690,6 +748,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     proteinLogs,
     nutritionTargets,
     sevenDayAvg,
+    crowdLevel,
+    setCrowdLevel,
+    vacation,
+    breakAnalysis,
+    startVacation,
+    endVacation,
     activeDraft,
     readinessScore,
     setReadinessScore,
