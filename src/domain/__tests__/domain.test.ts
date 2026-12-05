@@ -277,3 +277,18 @@ describe('Double Progression & Ladder Engine', () => {
     expect(vol).toBe(540);
   });
 });
+
+describe('Exercise Catalog Metadata Integrity', () => {
+  it('ensures every exercise has complete visual, muscle, tempo, and breathing metadata', () => {
+    expect(EXERCISES.length).toBeGreaterThanOrEqual(40);
+
+    for (const ex of EXERCISES) {
+      expect(ex.images.length).toBe(2);
+      expect(ex.muscleRegions.length).toBeGreaterThanOrEqual(1);
+      expect(ex.tempo.ar.trim().length).toBeGreaterThan(3);
+      expect(ex.tempo.en.trim().length).toBeGreaterThan(3);
+      expect(ex.breathing.ar.trim().length).toBeGreaterThan(3);
+      expect(ex.breathing.en.trim().length).toBeGreaterThan(3);
+    }
+  });
+});

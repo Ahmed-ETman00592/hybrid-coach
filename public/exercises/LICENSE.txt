@@ -1,0 +1,5 @@
+Exercise demonstration images in this folder are sourced from yuhonas/free-exercise-db:
+https://github.com/yuhonas/free-exercise-db
+
+License: The Unlicense (Public Domain)
+Free to copy, modify, publish, use, compile, or distribute without restriction.

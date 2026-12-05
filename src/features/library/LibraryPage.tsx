@@ -6,6 +6,12 @@ import { buildExerciseVideoUrl, EXERCISES } from '../../data/exercises';
 import { ALL_EQUIPMENT_OPTIONS } from '../../data/program';
 import { isExerciseAvailable } from '../../domain/coach';
 import type { DayType, Exercise, Language } from '../../domain/types';
+import { EquipmentIcon } from '../../ui/EquipmentIcon';
+import {
+  ExerciseMovementViewer,
+  ExerciseThumb,
+} from '../../ui/ExerciseVisual';
+import { MuscleDiagram } from '../../ui/MuscleDiagram';
 
 type FilterTab = 'all' | DayType | 'core';
 
@@ -107,31 +113,38 @@ export function LibraryPage() {
               key={ex.id}
               type="button"
               onClick={() => setSelected(ex)}
-              className="w-full surface-card rounded-[14px] p-3.5 text-start flex items-center justify-between gap-3 hover:border-[var(--border-strong)] transition-colors duration-150"
+              className="w-full surface-card rounded-[14px] p-3 text-start flex items-center justify-between gap-3 hover:border-[var(--border-strong)] transition-colors duration-150"
             >
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[15px] font-medium text-[var(--text-primary)]">
-                    {ex.name[lang]}
-                  </span>
-                  {ex.ladderLevel !== undefined && (
-                    <span className="font-mono-num text-[11px] px-2 py-0.5 rounded-[6px] surface-raised text-[var(--accent)]">
-                      {t('library.levelTag', { level: ex.ladderLevel })}
+              <div className="flex items-center gap-3 min-w-0">
+                <ExerciseThumb exercise={ex} size="md" />
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[15px] font-medium text-[var(--text-primary)]">
+                      {ex.name[lang]}
                     </span>
-                  )}
-                </div>
-                <div className="text-[12px] text-[var(--text-secondary)] truncate">
-                  {ex.primaryMuscles[lang]}
+                    {ex.ladderLevel !== undefined && (
+                      <span className="font-mono-num text-[11px] px-2 py-0.5 rounded-[6px] surface-raised text-[var(--accent)]">
+                        {t('library.levelTag', { level: ex.ladderLevel })}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[12px] text-[var(--text-secondary)] truncate">
+                    {ex.primaryMuscles[lang]}
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    available ? 'bg-[var(--positive)]' : 'bg-[var(--text-muted)]'
-                  }`}
-                />
-              </div>
+              <span
+                className={`text-[11px] px-2 py-0.5 rounded-[6px] shrink-0 ${
+                  available
+                    ? 'bg-[var(--positive)]/15 text-[var(--positive)]'
+                    : 'surface-raised text-[var(--text-muted)]'
+                }`}
+              >
+                {available
+                  ? t('library.availableTag')
+                  : t('library.unavailableTag')}
+              </span>
             </button>
           );
         })}
@@ -139,7 +152,7 @@ export function LibraryPage() {
 
       {selected && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[85vh] overflow-y-auto pb-safe">
+          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[90vh] overflow-y-auto pb-safe">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-[18px] font-semibold">
@@ -152,19 +165,23 @@ export function LibraryPage() {
               <button
                 type="button"
                 onClick={() => setSelected(null)}
-                className="h-9 w-9 rounded-[8px] surface-raised flex items-center justify-center"
+                className="h-9 w-9 rounded-[8px] surface-raised flex items-center justify-center shrink-0"
               >
                 <X size={18} strokeWidth={1.5} />
               </button>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <ExerciseMovementViewer exercise={selected} />
+            <MuscleDiagram regions={selected.muscleRegions} />
+
+            <div className="flex flex-wrap gap-2">
               {selected.equipment.map((eq) => (
                 <span
                   key={eq}
-                  className="text-[12px] px-2.5 py-1 rounded-[6px] surface-raised text-[var(--text-secondary)]"
+                  className="text-[12px] px-2.5 py-1 rounded-[8px] surface-raised text-[var(--text-secondary)] inline-flex items-center gap-1.5"
                 >
-                  {equipmentLabels.get(eq) ?? eq}
+                  <EquipmentIcon id={eq} className="w-4 h-4" />
+                  <span>{equipmentLabels.get(eq) ?? eq}</span>
                 </span>
               ))}
             </div>
@@ -195,10 +212,10 @@ export function LibraryPage() {
               href={buildExerciseVideoUrl(selected)}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full h-11 rounded-[10px] bg-[var(--accent)] text-[var(--accent-ink)] font-semibold text-[14px] flex items-center justify-center gap-2"
+              className="w-full h-10 rounded-[10px] surface-raised text-[var(--text-secondary)] font-medium text-[13px] flex items-center justify-center gap-2"
             >
               <span>{t('workout.watchVideo')}</span>
-              <ExternalLink size={16} strokeWidth={1.75} />
+              <ExternalLink size={15} strokeWidth={1.5} />
             </a>
           </div>
         </div>

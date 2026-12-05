@@ -1,4 +1,4 @@
-import { BookOpen, Dumbbell, Home, Settings } from 'lucide-react';
+import { BookOpen, Dumbbell, Home, Settings, X } from 'lucide-react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router-dom';
@@ -7,7 +7,8 @@ import { PatternGlyph } from './PatternGlyph';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
-  const { profile, setLanguage, activeDraft } = useApp();
+  const { profile, setLanguage, activeDraft, isDemoMode, exitDemoMode } =
+    useApp();
   const currentLang = profile?.language ?? 'ar';
 
   const navItems = [
@@ -110,6 +111,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main content */}
       <main className="flex-1 md:ms-60 pb-24 md:pb-10">
+        {isDemoMode && (
+          <div className="bg-[var(--accent)]/15 border-b border-[var(--accent)]/40 px-4 py-2 flex items-center justify-between gap-2 text-[12px]">
+            <span className="font-medium text-[var(--accent)]">
+              {t('app.demoBanner')}
+            </span>
+            <button
+              type="button"
+              onClick={() => void exitDemoMode()}
+              className="h-7 px-2.5 rounded-[6px] bg-[var(--bg-card)] border hairline-border text-[var(--text-primary)] font-medium inline-flex items-center gap-1"
+            >
+              <X size={13} strokeWidth={1.5} />
+              <span>{t('app.exitDemo')}</span>
+            </button>
+          </div>
+        )}
         <div className="max-w-3xl mx-auto px-4 py-5 md:px-8 md:py-7">
           {children}
         </div>

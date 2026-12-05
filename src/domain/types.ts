@@ -57,6 +57,22 @@ export type LadderId =
 
 export type JointName = 'shoulder' | 'elbow' | 'wrist' | 'lower_back' | 'knee';
 
+export type MuscleRegion =
+  | 'chest'
+  | 'shoulders'
+  | 'triceps'
+  | 'lats'
+  | 'upper_back'
+  | 'biceps'
+  | 'quads'
+  | 'hamstrings'
+  | 'glutes'
+  | 'calves'
+  | 'abs'
+  | 'obliques'
+  | 'lower_back'
+  | 'forearms';
+
 export interface LocalizedText {
   ar: string;
   en: string;
@@ -81,6 +97,10 @@ export interface Exercise {
   timeTargetSec?: number;
   restSeconds: number;
   primaryMuscles: LocalizedText;
+  muscleRegions: MuscleRegion[];
+  images: [string, string];
+  tempo: LocalizedText;
+  breathing: LocalizedText;
   cues: LocalizedList;
   mistakes: LocalizedList;
   jointStress: JointName[];

@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import { createDemoState } from '../data/demoData';
 import { EXERCISES } from '../data/exercises';
 import {
   DEFAULT_GYM_PROFILE,
@@ -76,6 +77,7 @@ export function getTodayIso(): string {
 
 interface AppContextValue {
   ready: boolean;
+  isDemoMode: boolean;
   profile: UserProfile | null;
   gym: GymProfile;
   ladders: LadderState;
@@ -90,10 +92,12 @@ interface AppContextValue {
   setLanguage: (lang: Language) => Promise<void>;
   saveProfile: (next: UserProfile) => Promise<void>;
   saveGym: (next: GymProfile) => Promise<void>;
+  setLadderLevel: (ladderId: LadderId, level: number) => Promise<void>;
   switchCycleDay: (day: DayType) => Promise<void>;
   logBodyWeight: (weightKg: number, dateIso?: string) => Promise<void>;
   logProteinDelta: (deltaGrams: number, dateIso?: string) => Promise<void>;
   toggleCaloriesOnTrack: (dateIso?: string) => Promise<void>;
+  getLastSessionSummaryForExercise: (exerciseId: string) => string | null;
   startWorkout: (dayType: DayType) => void;
   updateDraftSet: (
     slotId: string,
@@ -109,6 +113,8 @@ interface AppContextValue {
     levelUps: { ladderId: LadderId; newLevel: number }[];
   } | null>;
   previewLevelUps: () => { ladderId: LadderId; newLevel: number }[];
+  enterDemoMode: () => void;
+  exitDemoMode: () => Promise<void>;
   exportBackup: () => Promise<string>;
   importBackup: (jsonText: string) => Promise<void>;
   resetAllData: () => Promise<void>;
@@ -130,6 +136,7 @@ function loadPersistedDraft(): ActiveWorkoutDraft | null {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [gym, setGym] = useState<GymProfile>(DEFAULT_GYM_PROFILE);
   const [ladders, setLadders] = useState<LadderState>(DEFAULT_LADDERS);
@@ -160,7 +167,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [hydrateFromDb]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || isDemoMode) return;
     if (activeDraft) {
       window.localStorage.setItem(
         DRAFT_STORAGE_KEY,
@@ -169,7 +176,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } else {
       window.localStorage.removeItem(DRAFT_STORAGE_KEY);
     }
-  }, [activeDraft]);
+  }, [activeDraft, isDemoMode]);
+
+  const enterDemoMode = useCallback(() => {
+    const demo = createDemoState();
+    const currentLang =
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem('hc_lang') === 'en'
+        ? 'en'
+        : 'ar';
+    setIsDemoMode(true);
+    setProfile({ ...demo.profile, language: currentLang });
+    setGym(demo.gym);
+    setLadders(demo.ladders);
+    setSessions(demo.sessions);
+    setBodyWeights(demo.bodyWeights);
+    setProteinLogs(demo.proteinLogs);
+    setActiveDraft(null);
+  }, []);
+
+  const exitDemoMode = useCallback(async () => {
+    setIsDemoMode(false);
+    setActiveDraft(null);
+    await hydrateFromDb();
+  }, [hydrateFromDb]);
 
   const nutritionTargets = useMemo(() => {
     if (!profile) return null;
@@ -188,17 +218,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [bodyWeights],
   );
 
-  const saveProfile = useCallback(async (next: UserProfile) => {
-    const normalized: UserProfile = {
-      ...next,
-      id: 'primary',
-      updatedAt: new Date().toISOString(),
-    };
-    await saveProfileRecord(normalized);
-    await requestPersistentStorage();
-    changeAppLanguage(normalized.language);
-    setProfile(normalized);
-  }, []);
+  const saveProfile = useCallback(
+    async (next: UserProfile) => {
+      const normalized: UserProfile = {
+        ...next,
+        id: isDemoMode ? 'demo' : 'primary',
+        updatedAt: new Date().toISOString(),
+      };
+      if (!isDemoMode) {
+        await saveProfileRecord(normalized);
+        await requestPersistentStorage();
+      }
+      changeAppLanguage(normalized.language);
+      setProfile(normalized);
+    },
+    [isDemoMode],
+  );
 
   const setLanguage = useCallback(
     async (lang: Language) => {
@@ -210,15 +245,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [profile, saveProfile],
   );
 
-  const saveGym = useCallback(async (next: GymProfile) => {
-    const normalized: GymProfile = {
-      ...next,
-      id: 'default',
-      updatedAt: new Date().toISOString(),
-    };
-    await saveGymRecord(normalized);
-    setGym(normalized);
-  }, []);
+  const saveGym = useCallback(
+    async (next: GymProfile) => {
+      const normalized: GymProfile = {
+        ...next,
+        id: isDemoMode ? 'demo' : 'default',
+        updatedAt: new Date().toISOString(),
+      };
+      if (!isDemoMode) {
+        await saveGymRecord(normalized);
+      }
+      setGym(normalized);
+    },
+    [isDemoMode],
+  );
+
+  const setLadderLevel = useCallback(
+    async (ladderId: LadderId, level: number) => {
+      const max = getMaxLadderLevel(ladderId, EXERCISES);
+      const clamped = Math.max(0, Math.min(max, level));
+      const next: LadderState = { ...ladders, [ladderId]: clamped };
+      if (!isDemoMode) {
+        await saveLaddersRecord(next);
+      }
+      setLadders(next);
+    },
+    [isDemoMode, ladders],
+  );
 
   const switchCycleDay = useCallback(
     async (day: DayType) => {
@@ -236,7 +289,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         dateIso,
         weightKg: Math.round(weightKg * 10) / 10,
       };
-      await upsertBodyWeightRecord(entry);
+      if (!isDemoMode) {
+        await upsertBodyWeightRecord(entry);
+      }
       setBodyWeights((prev) => {
         const filtered = prev.filter((item) => item.dateIso !== dateIso);
         return [...filtered, entry].sort((a, b) =>
@@ -247,7 +302,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await saveProfile({ ...profile, weightKg: entry.weightKg });
       }
     },
-    [profile, saveProfile],
+    [isDemoMode, profile, saveProfile],
   );
 
   const logProteinDelta = useCallback(
@@ -263,13 +318,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         proteinGrams: nextGrams,
         caloriesOnTrack: existing?.caloriesOnTrack ?? false,
       };
-      await upsertProteinRecord(updated);
+      if (!isDemoMode) {
+        await upsertProteinRecord(updated);
+      }
       setProteinLogs((prev) => [
         ...prev.filter((p) => p.dateIso !== dateIso),
         updated,
       ]);
     },
-    [proteinLogs],
+    [isDemoMode, proteinLogs],
   );
 
   const toggleCaloriesOnTrack = useCallback(
@@ -281,13 +338,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         proteinGrams: existing?.proteinGrams ?? 0,
         caloriesOnTrack: !(existing?.caloriesOnTrack ?? false),
       };
-      await upsertProteinRecord(updated);
+      if (!isDemoMode) {
+        await upsertProteinRecord(updated);
+      }
       setProteinLogs((prev) => [
         ...prev.filter((p) => p.dateIso !== dateIso),
         updated,
       ]);
     },
-    [proteinLogs],
+    [isDemoMode, proteinLogs],
+  );
+
+  const getLastSessionSummaryForExercise = useCallback(
+    (exerciseId: string): string | null => {
+      const sorted = [...sessions].sort((a, b) =>
+        b.completedAt.localeCompare(a.completedAt),
+      );
+      for (const s of sorted) {
+        const found = s.exercises.find((e) => e.exerciseId === exerciseId);
+        if (!found) continue;
+        const done = found.sets.filter((set) => set.completed);
+        if (done.length === 0) continue;
+
+        if (found.trackingType === 'time') {
+          return done.map((set) => `${set.seconds ?? 0}s`).join(' · ');
+        }
+        if (found.trackingType === 'bodyweight_reps') {
+          return `BW × ${done.map((set) => set.reps ?? 0).join(', ')}`;
+        }
+        if (found.trackingType === 'assisted_or_weighted') {
+          return done
+            .map((set) => {
+              const mod = set.addedOrAssistedKg ?? 0;
+              const prefix = mod > 0 ? `+${mod}` : mod < 0 ? `${mod}` : 'BW';
+              return `${prefix}×${set.reps ?? 0}`;
+            })
+            .join(', ');
+        }
+        const topWeight = Math.max(...done.map((set) => set.weightKg ?? 0));
+        return `${topWeight}kg × ${done.map((set) => set.reps ?? 0).join(', ')}`;
+      }
+      return null;
+    },
+    [sessions],
   );
 
   const startWorkout = useCallback(
@@ -509,9 +602,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       nextLadders[up.ladderId] = up.newLevel;
     }
 
-    await saveSessionRecord(session);
+    if (!isDemoMode) {
+      await saveSessionRecord(session);
+      if (levelUps.length > 0) {
+        await saveLaddersRecord(nextLadders);
+      }
+    }
     if (levelUps.length > 0) {
-      await saveLaddersRecord(nextLadders);
       setLadders(nextLadders);
     }
 
@@ -524,12 +621,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setActiveDraft(null);
     return { session, levelUps };
-  }, [activeDraft, computeDraftLevelUps, ladders, profile, saveProfile]);
+  }, [
+    activeDraft,
+    computeDraftLevelUps,
+    isDemoMode,
+    ladders,
+    profile,
+    saveProfile,
+  ]);
 
   const exportBackup = useCallback(() => exportBackupJson(), []);
 
   const importBackup = useCallback(
     async (jsonText: string) => {
+      setIsDemoMode(false);
       await importBackupJson(jsonText);
       setActiveDraft(null);
       await hydrateFromDb();
@@ -538,6 +643,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetAllData = useCallback(async () => {
+    setIsDemoMode(false);
     await clearAllAppData();
     setActiveDraft(null);
     await hydrateFromDb();
@@ -545,6 +651,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value: AppContextValue = {
     ready,
+    isDemoMode,
     profile,
     gym,
     ladders,
@@ -559,10 +666,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLanguage,
     saveProfile,
     saveGym,
+    setLadderLevel,
     switchCycleDay,
     logBodyWeight,
     logProteinDelta,
     toggleCaloriesOnTrack,
+    getLastSessionSummaryForExercise,
     startWorkout,
     updateDraftSet,
     addDraftSet,
@@ -571,6 +680,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     discardWorkout,
     completeActiveWorkout,
     previewLevelUps,
+    enterDemoMode,
+    exitDemoMode,
     exportBackup,
     importBackup,
     resetAllData,

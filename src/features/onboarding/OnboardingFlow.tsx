@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Eye,
   PlusSquare,
   Share,
   Smartphone,
@@ -22,11 +23,12 @@ import type {
   Language,
   Sex,
 } from '../../domain/types';
+import { EquipmentIcon } from '../../ui/EquipmentIcon';
 import { PatternGlyph } from '../../ui/PatternGlyph';
 
 export function OnboardingFlow() {
   const { t, i18n } = useTranslation();
-  const { saveProfile, saveGym, setLanguage } = useApp();
+  const { saveProfile, saveGym, setLanguage, enterDemoMode } = useApp();
   const lang = (i18n.language === 'en' ? 'en' : 'ar') as Language;
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -146,9 +148,19 @@ export function OnboardingFlow() {
         {/* Step 1: Profile & Macros */}
         {step === 1 && (
           <div className="space-y-4">
-            <h1 className="text-[22px] font-semibold">
-              {t('onboarding.title1')}
-            </h1>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h1 className="text-[22px] font-semibold">
+                {t('onboarding.title1')}
+              </h1>
+              <button
+                type="button"
+                onClick={enterDemoMode}
+                className="h-8 px-3 rounded-[8px] surface-raised text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5"
+              >
+                <Eye size={14} strokeWidth={1.5} />
+                <span>{t('onboarding.previewDemo')}</span>
+              </button>
+            </div>
 
             <div className="surface-card rounded-[16px] p-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -398,7 +410,7 @@ export function OnboardingFlow() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {ALL_EQUIPMENT_OPTIONS.map((item) => {
                 const active = equipment.includes(item.id);
                 return (
@@ -406,17 +418,27 @@ export function OnboardingFlow() {
                     key={item.id}
                     type="button"
                     onClick={() => toggleEquipment(item.id)}
-                    className={`h-14 px-3.5 rounded-[12px] border text-start flex items-center justify-between transition-colors duration-150 ${
+                    className={`h-14 px-3.5 rounded-[12px] border text-start flex items-center justify-between gap-2.5 transition-colors duration-150 ${
                       active
                         ? 'bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--text-primary)]'
                         : 'surface-card text-[var(--text-secondary)]'
                     }`}
                   >
-                    <span className="text-[14px] font-medium">
-                      {item.label[lang]}
-                    </span>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <EquipmentIcon
+                        id={item.id}
+                        className={`w-5 h-5 shrink-0 ${
+                          active
+                            ? 'text-[var(--accent)]'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      />
+                      <span className="text-[14px] font-medium truncate">
+                        {item.label[lang]}
+                      </span>
+                    </div>
                     <span
-                      className={`w-5 h-5 rounded-[6px] flex items-center justify-center border ${
+                      className={`w-5 h-5 rounded-[6px] flex items-center justify-center border shrink-0 ${
                         active
                           ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-ink)]'
                           : 'border-[var(--border-strong)]'

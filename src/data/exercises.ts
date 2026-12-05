@@ -19,6 +19,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الصدر والكتف الأمامي والترايسبس',
       en: 'Chest, Anterior Delts, Triceps',
     },
+    muscleRegions: ["chest","shoulders","triceps"],
+    images: ['./exercises/chest_press_machine/0.jpg', './exercises/chest_press_machine/1.jpg'],
+    tempo: {"ar":"2ث رجوع · 1ث ثبات · 1ث دفع","en":"2s lower · 1s pause · 1s press"},
+    breathing: {"ar":"شهيق في الرجوع · زفير في الدفع","en":"Inhale lower · Exhale press"},
     cues: {
       ar: [
         'اضبط الكرسي بحيث المقابض تكون في مستوى منتصف الصدر',
@@ -61,6 +65,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الصدر والكتف الأمامي والترايسبس',
       en: 'Chest, Anterior Delts, Triceps',
     },
+    muscleRegions: ["chest","shoulders","triceps"],
+    images: ['./exercises/dumbbell_bench_press/0.jpg', './exercises/dumbbell_bench_press/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث ثبات تحت · 1ث دفع","en":"2s lower · 1s pause · 1s press"},
+    breathing: {"ar":"شهيق في النزول · زفير عند الدفع","en":"Inhale on descent · Exhale on press"},
     cues: {
       ar: [
         'افتح الكوع بزاوية 45 درجة عن جسمك مش 90 درجة',
@@ -105,6 +113,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الصدر والترايسبس والكور',
       en: 'Chest, Triceps, Core',
     },
+    muscleRegions: ["chest","triceps","shoulders","abs"],
+    images: ['./exercises/incline_pushup/0.jpg', './exercises/incline_pushup/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث دفع نضيف","en":"2s lower · 1s controlled press"},
+    breathing: {"ar":"شهيق في النزول · زفير في الصعود","en":"Inhale down · Exhale up"},
     cues: {
       ar: [
         'حط إيدك على بنش أو سطح ثابت بعرض أوسع من الكتف بشوية',
@@ -143,6 +155,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الصدر والترايسبس والكتف الأمامي والكور',
       en: 'Chest, Triceps, Anterior Delts, Core',
     },
+    muscleRegions: ["chest","triceps","shoulders","abs"],
+    images: ['./exercises/standard_pushup/0.jpg', './exercises/standard_pushup/1.jpg'],
+    tempo: {"ar":"2ث نزول · لمسة خفيفة · 1ث دفع","en":"2s lower · brief touch · 1s press"},
+    breathing: {"ar":"شهيق في النزول · زفير في الصعود","en":"Inhale down · Exhale up"},
     cues: {
       ar: [
         'إيدك تحت الكتف والكوع راجع بزاوية 45 درجة وقت النزول',
@@ -181,6 +197,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'أعلى الصدر والكتف الأمامي والترايسبس',
       en: 'Upper Chest, Anterior Delts, Triceps',
     },
+    muscleRegions: ["chest","shoulders","triceps","abs"],
+    images: ['./exercises/decline_pushup/0.jpg', './exercises/decline_pushup/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث صعود بتحكم","en":"2s lower · 1s controlled press"},
+    breathing: {"ar":"شهيق في النزول · زفير في الدفع","en":"Inhale down · Exhale up"},
     cues: {
       ar: [
         'ارفع مشط رجلك على بنش وحافظ على جسم مشدود',
@@ -217,6 +237,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الكتف الأمامي والجانبي والترايسبس',
       en: 'Anterior & Lateral Delts, Triceps',
     },
+    muscleRegions: ["shoulders","triceps"],
+    images: ['./exercises/shoulder_press_machine/0.jpg', './exercises/shoulder_press_machine/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث دفع لفوق","en":"2s lower · 1s overhead press"},
+    breathing: {"ar":"شهيق في النزول · زفير في الدفع","en":"Inhale lower · Exhale press"},
     cues: {
       ar: [
         'اضبط الكرسي بحيث المقابض عند مستوى دقنك',
@@ -253,6 +277,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الكتف الأمامي والجانبي والترايسبس والكور',
       en: 'Shoulders, Triceps, Core',
     },
+    muscleRegions: ["shoulders","triceps","abs"],
+    images: ['./exercises/dumbbell_ohp/0.jpg', './exercises/dumbbell_ohp/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث دفع بدون ميل ظهر","en":"2s lower · 1s strict press"},
+    breathing: {"ar":"كتم بسيط مع شد البطن · زفير فوق","en":"Brace core · exhale near lockout"},
     cues: {
       ar: [
         'لف كوعك لقدام شوية بزاوية 30 درجة مش على خط واحد مع الكتف',
@@ -289,6 +317,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الكتف الأمامي والترايسبس',
       en: 'Shoulders, Triceps',
     },
+    muscleRegions: ["shoulders","triceps"],
+    images: ['./exercises/pike_pushup/0.jpg', './exercises/pike_pushup/1.jpg'],
+    tempo: {"ar":"2ث نزول لقدام · 1ث دفع","en":"2s forward lower · 1s press"},
+    breathing: {"ar":"شهيق في النزول · زفير في الدفع","en":"Inhale lower · Exhale press"},
     cues: {
       ar: [
         'ارفع الوسط لفوق على شكل حرف V مقلوب',
@@ -327,6 +359,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الكتف والصدر والترايسبس وثبات الكور',
       en: 'Shoulders, Chest, Triceps, Core Stability',
     },
+    muscleRegions: ["shoulders","triceps","chest","abs"],
+    images: ['./exercises/dip_support_hold/0.jpg', './exercises/dip_support_hold/1.jpg'],
+    tempo: {"ar":"ثبات كامل مع دفع الكتف لتحت","en":"Static hold · active shoulder depression"},
+    breathing: {"ar":"تنفس هادئ منتظم مع شد البطن","en":"Steady breathing while bracing core"},
     cues: {
       ar: [
         'افرد كوعك بالكامل وادفع كتفك لتحت بعيد عن ودانك',
@@ -365,6 +401,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'أسفل الصدر والترايسبس والكتف',
       en: 'Lower Chest, Triceps, Anterior Delts',
     },
+    muscleRegions: ["chest","triceps","shoulders"],
+    images: ['./exercises/dip_negatives/0.jpg', './exercises/dip_negatives/1.jpg'],
+    tempo: {"ar":"5ث نزول بطيء متواصل","en":"5s continuous controlled lower"},
+    breathing: {"ar":"شهيق بطيء أو زفير متحكم طول النزلة","en":"Slow controlled inhale/exhale on descent"},
     cues: {
       ar: [
         'ابدأ من فوق بالوقوف على مسند أو نطة خفيفة للثبات',
@@ -403,6 +443,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الصدر والترايسبس والكتف الأمامي',
       en: 'Chest, Triceps, Anterior Delts',
     },
+    muscleRegions: ["chest","triceps","shoulders"],
+    images: ['./exercises/assisted_dips/0.jpg', './exercises/assisted_dips/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث صعود","en":"2s lower · 1s press"},
+    breathing: {"ar":"شهيق في النزول · زفير في الدفع","en":"Inhale down · Exhale up"},
     cues: {
       ar: [
         'ميل بجذعك لقدام شوية وخلي كوعك راجع لورا',
@@ -441,6 +485,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الصدر والترايسبس والكتف الأمامي',
       en: 'Chest, Triceps, Anterior Delts',
     },
+    muscleRegions: ["chest","triceps","shoulders"],
+    images: ['./exercises/bodyweight_dips/0.jpg', './exercises/bodyweight_dips/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث ثبات · 1ث صعود","en":"2s lower · 1s pause · 1s press"},
+    breathing: {"ar":"شهيق في النزول · زفير في الدفع","en":"Inhale down · Exhale press"},
     cues: {
       ar: [
         'ثبت الكتفين لتحت قبل النزول',
@@ -477,6 +525,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الكتف الجانبي',
       en: 'Lateral Deltoids',
     },
+    muscleRegions: ["shoulders"],
+    images: ['./exercises/lateral_raise/0.jpg', './exercises/lateral_raise/1.jpg'],
+    tempo: {"ar":"1ث رفع · 1ث ثبات · 2ث نزول","en":"1s raise · 1s pause · 2s lower"},
+    breathing: {"ar":"زفير في الرفع · شهيق في النزول","en":"Exhale raise · Inhale lower"},
     cues: {
       ar: [
         'اسحب الدمبلز لبرة كأنك بتبعدها عن جسمك مش لفوق بس',
@@ -513,6 +565,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الكتف الجانبي',
       en: 'Lateral Deltoids',
     },
+    muscleRegions: ["shoulders"],
+    images: ['./exercises/band_lateral_raise/0.jpg', './exercises/band_lateral_raise/1.jpg'],
+    tempo: {"ar":"1ث رفع · 1ث ثبات · 2ث نزول","en":"1s raise · 1s pause · 2s lower"},
+    breathing: {"ar":"زفير في الرفع · شهيق في النزول","en":"Exhale raise · Inhale lower"},
     cues: {
       ar: [
         'اقف على الأستك بقدم واحدة أو اتنين حسب الشدة',
@@ -547,6 +603,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الترايسبس',
       en: 'Triceps',
     },
+    muscleRegions: ["triceps"],
+    images: ['./exercises/triceps_pushdown/0.jpg', './exercises/triceps_pushdown/1.jpg'],
+    tempo: {"ar":"1ث فرد · 1ث عصر تحت · 2ث رجوع","en":"1s press · 1s squeeze · 2s return"},
+    breathing: {"ar":"زفير في الفرد · شهيق في الرجوع","en":"Exhale extend · Inhale return"},
     cues: {
       ar: [
         'لزق الكوع في جنبك طول المجموعة',
@@ -581,6 +641,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الترايسبس والصدر الداخلي',
       en: 'Triceps, Inner Chest',
     },
+    muscleRegions: ["triceps","chest"],
+    images: ['./exercises/diamond_pushup/0.jpg', './exercises/diamond_pushup/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث دفع","en":"2s lower · 1s press"},
+    breathing: {"ar":"شهيق في النزول · زفير في الصعود","en":"Inhale down · Exhale up"},
     cues: {
       ar: [
         'قرب إيديك لبعض على عرض أضيق من الكتف (أو اعملها على بنش لو صعبة)',
@@ -617,6 +681,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'المجنص والظهر العلوي والبايسبس',
       en: 'Lats, Upper Back, Biceps',
     },
+    muscleRegions: ["lats","upper_back","biceps"],
+    images: ['./exercises/lat_pulldown/0.jpg', './exercises/lat_pulldown/1.jpg'],
+    tempo: {"ar":"1ث سحب · 1ث ثبات عند الصدر · 2ث فرد","en":"1s pull · 1s pause · 2s reach up"},
+    breathing: {"ar":"زفير عند السحب · شهيق في الفرد","en":"Exhale pull · Inhale stretch"},
     cues: {
       ar: [
         'اسحب كتفك لتحت الأول قبل ما تتني كوعك',
@@ -659,6 +727,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'منتصف الظهر والمجنص والبايسبس',
       en: 'Mid-Back, Rhomboids, Lats, Biceps',
     },
+    muscleRegions: ["upper_back","lats","biceps"],
+    images: ['./exercises/seated_cable_row/0.jpg', './exercises/seated_cable_row/1.jpg'],
+    tempo: {"ar":"1ث سحب · 1ث ضم الكتف · 2ث رجوع","en":"1s row · 1s squeeze · 2s return"},
+    breathing: {"ar":"زفير عند السحب · شهيق في التمدد","en":"Exhale row · Inhale reach"},
     cues: {
       ar: [
         'اقعد بظهر مفرود واسحب السرة لجوه بخفة',
@@ -695,6 +767,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'المجنص ومنتصف الظهر',
       en: 'Lats, Mid-Back, Rear Delts',
     },
+    muscleRegions: ["lats","upper_back","biceps"],
+    images: ['./exercises/dumbbell_row/0.jpg', './exercises/dumbbell_row/1.jpg'],
+    tempo: {"ar":"1ث سحب للوسط · 2ث نزول","en":"1s row to hip · 2s lower"},
+    breathing: {"ar":"زفير عند السحب · شهيق في النزول","en":"Exhale row · Inhale lower"},
     cues: {
       ar: [
         'اسند إيدك وركبتك على البنش وظهرك مفرود موازي للأرض تقريباً',
@@ -731,6 +807,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'قوة القبضة والكتف والكور',
       en: 'Grip Strength, Shoulders, Core',
     },
+    muscleRegions: ["forearms","lats","shoulders","abs"],
+    images: ['./exercises/dead_hang/0.jpg', './exercises/dead_hang/1.jpg'],
+    tempo: {"ar":"ثبات مستمر بدون مرجحة","en":"Static hang · zero swinging"},
+    breathing: {"ar":"تنفس عميق وهادئ طول الثبات","en":"Deep steady breathing throughout"},
     cues: {
       ar: [
         'امسك البار بعرض أوسع من الكتف بشوية وقبضة كاملة بالصباع الكبير',
@@ -769,6 +849,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'أعلى الظهر ومنتصفه والبايسبس والكور',
       en: 'Upper Back, Mid-Back, Biceps, Core',
     },
+    muscleRegions: ["upper_back","lats","biceps","abs"],
+    images: ['./exercises/inverted_row/0.jpg', './exercises/inverted_row/1.jpg'],
+    tempo: {"ar":"1ث سحب للبار · 1ث ثبات · 2ث نزول","en":"1s pull · 1s pause · 2s lower"},
+    breathing: {"ar":"زفير في السحب · شهيق في النزول","en":"Exhale pull · Inhale lower"},
     cues: {
       ar: [
         'استخدم بار واطي في جهاز السميث أو العقلة المنخفضة',
@@ -807,6 +891,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'المجنص والظهر العلوي والبايسبس',
       en: 'Lats, Upper Back, Biceps',
     },
+    muscleRegions: ["lats","upper_back","biceps","forearms"],
+    images: ['./exercises/pullup_negatives/0.jpg', './exercises/pullup_negatives/1.jpg'],
+    tempo: {"ar":"5ث نزول بطيء متواصل","en":"5s continuous slow descent"},
+    breathing: {"ar":"زفير متحكم ببطء طول النزول","en":"Slow controlled exhale during lower"},
     cues: {
       ar: [
         'اطلع على بنش أو صندوق عشان تبدأ ودقنك فوق البار',
@@ -843,6 +931,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'المجنص وأعلى الظهر والبايسبس',
       en: 'Lats, Upper Back, Biceps',
     },
+    muscleRegions: ["lats","upper_back","biceps"],
+    images: ['./exercises/assisted_pullup/0.jpg', './exercises/assisted_pullup/1.jpg'],
+    tempo: {"ar":"1ث سحب · 2ث نزول لفرد كامل","en":"1s pull · 2s full stretch lower"},
+    breathing: {"ar":"زفير في الصعود · شهيق في النزول","en":"Exhale up · Inhale down"},
     cues: {
       ar: [
         'ابدأ من فرد كامل، اسحب الكتف لتحت ثم اطلع بصدرك للبار',
@@ -879,6 +971,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'المجنص والظهر العلوي والبايسبس والقبضة',
       en: 'Lats, Upper Back, Biceps, Grip',
     },
+    muscleRegions: ["lats","upper_back","biceps","forearms"],
+    images: ['./exercises/pullup/0.jpg', './exercises/pullup/1.jpg'],
+    tempo: {"ar":"1ث سحب قوي · 2ث نزول بتحكم","en":"1s crisp pull · 2s controlled lower"},
+    breathing: {"ar":"زفير في الصعود · شهيق في النزول","en":"Exhale up · Inhale down"},
     cues: {
       ar: [
         'ابدأ من فرد ذراع كامل في كل عدة',
@@ -915,6 +1011,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الكتف الخلفي وأعلى الظهر والمدورات',
       en: 'Rear Delts, Upper Traps, Rotator Cuff',
     },
+    muscleRegions: ["upper_back","shoulders"],
+    images: ['./exercises/face_pull/0.jpg', './exercises/face_pull/1.jpg'],
+    tempo: {"ar":"1ث سحب · 1ث ثبات خارجي · 2ث رجوع","en":"1s pull · 1s external hold · 2s return"},
+    breathing: {"ar":"زفير في السحب · شهيق في الرجوع","en":"Exhale pull · Inhale return"},
     cues: {
       ar: [
         'ارفع البكرة لمستوى الوجه وامسك الحبل بقبضة محايدة',
@@ -949,6 +1049,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الكتف الخلفي وأعلى الظهر',
       en: 'Rear Delts, Mid-Traps',
     },
+    muscleRegions: ["upper_back","shoulders"],
+    images: ['./exercises/band_pull_apart/0.jpg', './exercises/band_pull_apart/1.jpg'],
+    tempo: {"ar":"1ث فتح · 1ث ضم · 2ث رجوع","en":"1s pull apart · 1s squeeze · 2s return"},
+    breathing: {"ar":"زفير في الفتح · شهيق في الرجوع","en":"Exhale pull · Inhale return"},
     cues: {
       ar: [
         'افرد دراعك قدامك واسحب الأستك لحد ما يلمس الصدر',
@@ -983,6 +1087,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'البايسبس والساعد',
       en: 'Biceps, Forearms',
     },
+    muscleRegions: ["biceps","forearms"],
+    images: ['./exercises/biceps_curl/0.jpg', './exercises/biceps_curl/1.jpg'],
+    tempo: {"ar":"1ث رفع · 2ث نزول لفرد الكوع","en":"1s curl · 2s full lower"},
+    breathing: {"ar":"زفير في الرفع · شهيق في النزول","en":"Exhale curl · Inhale lower"},
     cues: {
       ar: [
         'ثبت كوعك في جنبك من غير ما يرجع لورا أو يطلع لقدام كتير',
@@ -1019,6 +1127,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الأماميات والأرداف',
       en: 'Quads, Glutes',
     },
+    muscleRegions: ["quads","glutes"],
+    images: ['./exercises/leg_press/0.jpg', './exercises/leg_press/1.jpg'],
+    tempo: {"ar":"2ث نزول عميق · 1ث دفع","en":"2s deep lower · 1s press"},
+    breathing: {"ar":"شهيق في النزول · زفير في الدفع","en":"Inhale lower · Exhale press"},
     cues: {
       ar: [
         'حط رجليك بعرض الكتف تقريباً وافتح المشط لبرة شوية',
@@ -1063,6 +1175,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الأماميات والأرداف والكور',
       en: 'Quads, Glutes, Core',
     },
+    muscleRegions: ["quads","glutes","abs"],
+    images: ['./exercises/goblet_squat/0.jpg', './exercises/goblet_squat/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث ثبات تحت · 1ث طلوع","en":"2s lower · 1s pause · 1s drive up"},
+    breathing: {"ar":"شهيق وشد بطن قبل النزول · زفير في الطلوع","en":"Inhale & brace top · Exhale up"},
     cues: {
       ar: [
         'امسك الدمبل قدام صدرك بكوع مضموم لجوه',
@@ -1101,6 +1217,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الأماميات والأرداف وثبات الحوض',
       en: 'Quads, Glutes, Hip Stability',
     },
+    muscleRegions: ["quads","glutes"],
+    images: ['./exercises/split_squat/0.jpg', './exercises/split_squat/1.jpg'],
+    tempo: {"ar":"2ث نزول · 1ث دفع بالرجل الأمامية","en":"2s lower · 1s drive through front heel"},
+    breathing: {"ar":"شهيق في النزول · زفير في الصعود","en":"Inhale down · Exhale up"},
     cues: {
       ar: [
         'اقف بخطوة متزنة (مسافة عرض الحوض مش على خط واحد)',
@@ -1137,6 +1257,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الأماميات والأرداف',
       en: 'Quads, Glutes',
     },
+    muscleRegions: ["quads","glutes"],
+    images: ['./exercises/bulgarian_split_squat/0.jpg', './exercises/bulgarian_split_squat/1.jpg'],
+    tempo: {"ar":"2ث نزول متزن · 1ث دفع","en":"2s balanced lower · 1s drive up"},
+    breathing: {"ar":"شهيق في النزول · زفير في الصعود","en":"Inhale down · Exhale up"},
     cues: {
       ar: [
         'سند مشط الرجل الخلفية على البنش وميل بالجذع لقدام حاجة بسيطة',
@@ -1173,6 +1297,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الخلفيات والأرداف وأسفل الظهر',
       en: 'Hamstrings, Glutes, Lower Back',
     },
+    muscleRegions: ["hamstrings","glutes","lower_back"],
+    images: ['./exercises/dumbbell_rdl/0.jpg', './exercises/dumbbell_rdl/1.jpg'],
+    tempo: {"ar":"3ث رجوع بالحوض · 1ث ثبات · 1ث وقوف","en":"3s hip hinge · 1s stretch · 1s stand"},
+    breathing: {"ar":"شهيق قبل النزول · زفير بعد تجاوز الركبة","en":"Inhale top · Exhale near lockout"},
     cues: {
       ar: [
         'اثني الركبة تنية خفيفة ثابتة من أول المجموعة لآخرها',
@@ -1209,6 +1337,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الأرداف والخلفيات والكور',
       en: 'Glutes, Hamstrings, Core',
     },
+    muscleRegions: ["glutes","hamstrings","abs"],
+    images: ['./exercises/glute_bridge_bw/0.jpg', './exercises/glute_bridge_bw/1.jpg'],
+    tempo: {"ar":"1ث رفع · 1ث عصر فوق · 2ث نزول","en":"1s lift · 1s squeeze · 2s lower"},
+    breathing: {"ar":"زفير في الرفع · شهيق في النزول","en":"Exhale lift · Inhale lower"},
     cues: {
       ar: [
         'اضغط بكعب الرجل على الأرض وارفع الحوض بشد الأرداف مش بتقويس الظهر',
@@ -1243,6 +1375,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'العضلة الخلفية للفخذ',
       en: 'Hamstrings',
     },
+    muscleRegions: ["hamstrings"],
+    images: ['./exercises/leg_curl/0.jpg', './exercises/leg_curl/1.jpg'],
+    tempo: {"ar":"1ث سحب · 2ث رجوع بطيء","en":"1s curl · 2s slow return"},
+    breathing: {"ar":"زفير في السحب · شهيق في الفرد","en":"Exhale curl · Inhale extend"},
     cues: {
       ar: [
         'اضبط المحور عند مفصل الركبة بالظبط',
@@ -1277,6 +1413,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'السمانة',
       en: 'Calves',
     },
+    muscleRegions: ["calves"],
+    images: ['./exercises/standing_calf_raise/0.jpg', './exercises/standing_calf_raise/1.jpg'],
+    tempo: {"ar":"1ث صعود · 1ث ثبات فوق · 2ث تمدد تحت","en":"1s up · 1s peak hold · 2s stretch"},
+    breathing: {"ar":"زفير في الصعود · شهيق في النزول","en":"Exhale up · Inhale stretch"},
     cues: {
       ar: [
         'اقف على حافة ستيب واثبت ثانيتين تحت في التمدد وثانية فوق على أطراف الأصابع',
@@ -1315,6 +1455,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'البطن العميقة وثبات أسفل الظهر',
       en: 'Deep Core, Anti-Extension Stability',
     },
+    muscleRegions: ["abs","obliques"],
+    images: ['./exercises/dead_bug/0.jpg', './exercises/dead_bug/1.jpg'],
+    tempo: {"ar":"3ث فرد بطيء مع لصق أسفل الظهر","en":"3s slow reach · lumbar glued down"},
+    breathing: {"ar":"زفير طويل وأنت بتفرد دراعك ورجلك","en":"Long slow exhale as limbs extend"},
     cues: {
       ar: [
         'الزق أسفل ظهرك في الأرض بالكامل قبل ما تبدأ (مايبقاش فيه فراغ)',
@@ -1351,6 +1495,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الكور بالكامل وثبات الكتف والحوض',
       en: 'Anterior Core, Glutes, Scapular Stability',
     },
+    muscleRegions: ["abs","glutes","shoulders"],
+    images: ['./exercises/plank/0.jpg', './exercises/plank/1.jpg'],
+    tempo: {"ar":"شد متواصل للبطن والمؤخرة","en":"Maximal tension · abs & glutes braced"},
+    breathing: {"ar":"تنفس سطحي منتظم بدون كتم نفس","en":"Shallow rhythmic breathing under brace"},
     cues: {
       ar: [
         'اسحب كوعك ناحية مشط رجلك بالخيال وشد المؤخرة جامد',
@@ -1387,6 +1535,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'البطن الأمامية والعميقة (أساس الكالستنكس)',
       en: 'Anterior Core (Calisthenics Foundation)',
     },
+    muscleRegions: ["abs"],
+    images: ['./exercises/tuck_hollow_hold/0.jpg', './exercises/tuck_hollow_hold/1.jpg'],
+    tempo: {"ar":"ثبات مستمر مع التصاق أسفل الظهر","en":"Static hold · lower back flat on floor"},
+    breathing: {"ar":"تنفس هادئ مع الحفاظ على انكماش الأضلاع","en":"Controlled breaths keeping ribs tucked"},
     cues: {
       ar: [
         'ارفع الكتفين عن الأرض واثني ركبك ناحية الصدر ومد دراعك لقدام',
@@ -1423,6 +1575,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'البطن بالكامل وتوازن الحوض',
       en: 'Full Anterior Core, Pelvic Control',
     },
+    muscleRegions: ["abs","obliques"],
+    images: ['./exercises/full_hollow_hold/0.jpg', './exercises/full_hollow_hold/1.jpg'],
+    tempo: {"ar":"ثبات جسم مقوّس لأعلى بتماسك كامل","en":"Static banana-shape hollow brace"},
+    breathing: {"ar":"شهيق وزفير قصيرين مع شد البطن","en":"Short controlled breaths under tension"},
     cues: {
       ar: [
         'افرد رجليك ودراعك ورا راسك لو ظهرك ثابت، ولو بدأ يترفع ارفع الرجلين لفوق شوية',
@@ -1459,6 +1615,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'البطن السفلية ومثنيات الورك',
       en: 'Lower Abs, Hip Flexors',
     },
+    muscleRegions: ["abs"],
+    images: ['./exercises/lying_leg_raise/0.jpg', './exercises/lying_leg_raise/1.jpg'],
+    tempo: {"ar":"1ث رفع · 2ث نزول قبل لمس الأرض","en":"1s lift · 2s lower hovering above floor"},
+    breathing: {"ar":"زفير في الرفع · شهيق في النزول","en":"Exhale raise · Inhale lower"},
     cues: {
       ar: [
         'ثبت أسفل ظهرك على الأرض؛ تقدر تثني ركبتك حاجة بسيطة لو الظهر بيتقوس',
@@ -1495,6 +1655,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'البطن السفلية والكور وقوة القبضة',
       en: 'Lower Abs, Core, Grip',
     },
+    muscleRegions: ["abs","forearms"],
+    images: ['./exercises/hanging_knee_raise/0.jpg', './exercises/hanging_knee_raise/1.jpg'],
+    tempo: {"ar":"1ث لف الحوض لفوق · 2ث نزول بدون مرجحة","en":"1s pelvic curl · 2s zero-swing lower"},
+    breathing: {"ar":"زفير قوي عند رفع الركب · شهيق تحت","en":"Exhale crunching up · Inhale bottom"},
     cues: {
       ar: [
         'ابدأ بتعليق ثابت من غير مرجحة',
@@ -1533,6 +1697,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'البطن بالكامل وقوة التماسك (Compression)',
       en: 'Full Abs, Compression Strength',
     },
+    muscleRegions: ["abs","forearms"],
+    images: ['./exercises/hanging_leg_raise/0.jpg', './exercises/hanging_leg_raise/1.jpg'],
+    tempo: {"ar":"1ث رفع مستقيم · 2ث نزول بتحكم","en":"1s straight lift · 2s controlled lower"},
+    breathing: {"ar":"زفير في الرفع · شهيق في النزول","en":"Exhale lift · Inhale lower"},
     cues: {
       ar: [
         'افرد الركب وارفع الرجلين لحد 90 درجة أو أعلى بتحكم',
@@ -1569,6 +1737,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الجناب (Obliques) وثبات الحوض',
       en: 'Obliques, Lateral Core Stability',
     },
+    muscleRegions: ["obliques","shoulders"],
+    images: ['./exercises/side_plank/0.jpg', './exercises/side_plank/1.jpg'],
+    tempo: {"ar":"ثبات خط مستقيم على كل جانب","en":"Static lateral alignment per side"},
+    breathing: {"ar":"تنفس منتظم بدون سقوط الحوض","en":"Steady breathing keeping hips high"},
     cues: {
       ar: [
         'كوعك تحت كتفك بالظبط وجسمك في خط واحد على الجنب',
@@ -1607,6 +1779,10 @@ export const EXERCISES: Exercise[] = [
       ar: 'الجناب والكور العميق',
       en: 'Obliques, Anti-Rotation Core',
     },
+    muscleRegions: ["obliques","abs"],
+    images: ['./exercises/pallof_press/0.jpg', './exercises/pallof_press/1.jpg'],
+    tempo: {"ar":"1ث فرد · 2ث ثبات ضد الدوران · 1ث رجوع","en":"1s press · 2s anti-rotation hold · 1s return"},
+    breathing: {"ar":"زفير أثناء الفرد والثبات","en":"Exhale while pressing and holding"},
     cues: {
       ar: [
         'اقف بالجنب قدام الكابل وامسك المقبض قدام منتصف صدرك',

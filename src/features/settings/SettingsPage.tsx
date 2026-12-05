@@ -1,6 +1,7 @@
 import {
   Check,
   Download,
+  Eye,
   PlusSquare,
   Share,
   Smartphone,
@@ -20,15 +21,19 @@ import type {
   Goal,
   Language,
 } from '../../domain/types';
+import { EquipmentIcon } from '../../ui/EquipmentIcon';
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation();
   const lang = (i18n.language === 'en' ? 'en' : 'ar') as Language;
   const {
+    isDemoMode,
     profile,
     gym,
     saveProfile,
     saveGym,
+    enterDemoMode,
+    exitDemoMode,
     exportBackup,
     importBackup,
     resetAllData,
@@ -262,11 +267,11 @@ export function SettingsPage() {
         </button>
       </section>
 
-      {/* Gym Equipment */}
+      {/* Gym Equipment with visual icons */}
       <section className="surface-card rounded-[16px] p-4 space-y-3">
         <h2 className="text-[15px] font-medium">{t('settings.gymSection')}</h2>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {ALL_EQUIPMENT_OPTIONS.map((item) => {
             const active = gym.equipment.includes(item.id);
             return (
@@ -274,13 +279,23 @@ export function SettingsPage() {
                 key={item.id}
                 type="button"
                 onClick={() => toggleEquipment(item.id)}
-                className={`h-11 px-3 rounded-[10px] border text-start flex items-center justify-between text-[13px] font-medium transition-colors duration-150 ${
+                className={`h-11 px-3 rounded-[10px] border text-start flex items-center justify-between gap-2 text-[13px] font-medium transition-colors duration-150 ${
                   active
                     ? 'bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--text-primary)]'
                     : 'surface-raised text-[var(--text-secondary)]'
                 }`}
               >
-                <span className="truncate">{item.label[lang]}</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <EquipmentIcon
+                    id={item.id}
+                    className={`w-4 h-4 shrink-0 ${
+                      active
+                        ? 'text-[var(--accent)]'
+                        : 'text-[var(--text-muted)]'
+                    }`}
+                  />
+                  <span className="truncate">{item.label[lang]}</span>
+                </div>
                 {active && (
                   <Check
                     size={15}
@@ -324,6 +339,26 @@ export function SettingsPage() {
             </label>
           ))}
         </div>
+      </section>
+
+      {/* Demo Mode */}
+      <section className="surface-card rounded-[16px] p-4 space-y-3">
+        <h2 className="text-[15px] font-medium">{t('settings.demoSection')}</h2>
+        <p className="text-[13px] text-[var(--text-secondary)]">
+          {t('settings.demoHint')}
+        </p>
+        <button
+          type="button"
+          onClick={() => (isDemoMode ? void exitDemoMode() : enterDemoMode())}
+          className="h-10 px-4 rounded-[10px] surface-raised border border-[var(--border-strong)] text-[13px] font-medium inline-flex items-center gap-2"
+        >
+          <Eye size={16} strokeWidth={1.5} />
+          <span>
+            {isDemoMode
+              ? t('settings.exitDemoBtn')
+              : t('settings.enterDemoBtn')}
+          </span>
+        </button>
       </section>
 
       {/* JSON Backup & iOS Guide */}

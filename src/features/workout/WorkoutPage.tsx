@@ -2,8 +2,10 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
-  Info,
+  Eye,
   Minus,
   Play,
   Plus,
@@ -23,11 +25,15 @@ import {
   getSwapAlternatives,
 } from '../../domain/coach';
 import type {
-  Exercise,
   JointName,
   Language,
   PlannedSlotExercise,
 } from '../../domain/types';
+import {
+  ExerciseMovementViewer,
+  ExerciseThumb,
+} from '../../ui/ExerciseVisual';
+import { MuscleDiagram } from '../../ui/MuscleDiagram';
 import { PatternGlyph } from '../../ui/PatternGlyph';
 import { RestTimerBar } from './RestTimerBar';
 
@@ -39,6 +45,15 @@ const JOINTS: JointName[] = [
   'knee',
 ];
 
+function formatElapsed(startedAtIso: string, nowMs: number): string {
+  const startMs = Date.parse(startedAtIso);
+  if (!Number.isFinite(startMs)) return '00:00';
+  const sec = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export function WorkoutPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -48,6 +63,7 @@ export function WorkoutPage() {
     profile,
     gym,
     activeDraft,
+    getLastSessionSummaryForExercise,
     startWorkout,
     updateDraftSet,
     addDraftSet,
@@ -60,6 +76,18 @@ export function WorkoutPage() {
 
   const [endsAtMs, setEndsAtMs] = useState<number | null>(null);
   const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Inline collapsible visual form panels & warmup state
+  const [expandedForms, setExpandedForms] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [warmupOpen, setWarmupOpen] = useState(false);
+  const [warmupChecks, setWarmupChecks] = useState<[boolean, boolean, boolean]>([
+    false,
+    false,
+    false,
+  ]);
 
   // Hold stopwatch state for 'time' exercises: { key: "slotId:setIdx", startedAtMs }
   const [holdClock, setHoldClock] = useState<{
@@ -68,14 +96,20 @@ export function WorkoutPage() {
   } | null>(null);
   const [holdElapsedSec, setHoldElapsedSec] = useState(0);
 
-  // Drawers / modals
-  const [infoExercise, setInfoExercise] = useState<Exercise | null>(null);
+  // Modals
   const [swapTarget, setSwapTarget] = useState<PlannedSlotExercise | null>(
     null,
   );
   const [painTargetSlotId, setPainTargetSlotId] = useState<string | null>(null);
   const [showSummary, setShowSummary] = useState(false);
   const [saveWarning, setSaveWarning] = useState<string | null>(null);
+
+  // Elapsed workout clock (timestamp-safe)
+  useEffect(() => {
+    if (!activeDraft) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeDraft?.id]);
 
   // Request WakeLock while an active workout is open
   useEffect(() => {
@@ -155,6 +189,10 @@ export function WorkoutPage() {
     );
   }
 
+  const toggleForm = (slotId: string) => {
+    setExpandedForms((prev) => ({ ...prev, [slotId]: !prev[slotId] }));
+  };
+
   const handleToggleComplete = (
     item: PlannedSlotExercise,
     setIndex: number,
@@ -216,10 +254,18 @@ export function WorkoutPage() {
     }
   };
 
+  const totalSetsCount = activeDraft.items.reduce(
+    (acc, item) => acc + item.prefillSets.length,
+    0,
+  );
   const completedSetsTotal = activeDraft.items.reduce(
     (acc, item) => acc + item.prefillSets.filter((s) => s.completed).length,
     0,
   );
+  const progressPct = Math.round(
+    (completedSetsTotal / Math.max(1, totalSetsCount)) * 100,
+  );
+
   const liveVolumeKg = computeSessionVolumeKg(
     activeDraft.items.map((item) => ({
       slotId: item.slot.id,
@@ -264,6 +310,80 @@ export function WorkoutPage() {
         </div>
       </div>
 
+      {/* Live Elapsed + Progress Strip */}
+      <div className="surface-card rounded-[14px] p-3 space-y-2">
+        <div className="flex items-center justify-between text-[13px]">
+          <span className="text-[var(--text-secondary)]">
+            {t('workout.elapsed')}{' '}
+            <span className="font-mono-num text-[var(--text-primary)] font-medium ms-1">
+              {formatElapsed(activeDraft.startedAt, nowMs)}
+            </span>
+          </span>
+          <span className="font-mono-num text-[13px] text-[var(--accent)] font-medium">
+            {t('workout.progressLabel', {
+              done: completedSetsTotal,
+              total: totalSetsCount,
+            })}
+          </span>
+        </div>
+        <div className="h-1.5 rounded-full bg-[var(--bg-raised)] overflow-hidden">
+          <div
+            className="h-full bg-[var(--accent)] transition-[width] duration-200"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Quick Collapsible Warmup Strip */}
+      <div className="surface-card rounded-[14px] overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setWarmupOpen((o) => !o)}
+          className="w-full px-3.5 py-2.5 flex items-center justify-between text-[13px] font-medium text-[var(--text-secondary)]"
+        >
+          <span>{t('workout.warmupTitle')}</span>
+          {warmupOpen ? (
+            <ChevronUp size={16} strokeWidth={1.5} />
+          ) : (
+            <ChevronDown size={16} strokeWidth={1.5} />
+          )}
+        </button>
+        {warmupOpen && (
+          <div className="px-3.5 pb-3 space-y-2 border-t hairline-border pt-2.5">
+            {(['warmupStep1', 'warmupStep2', 'warmupStep3'] as const).map(
+              (key, idx) => (
+                <label
+                  key={key}
+                  className="flex items-center gap-2.5 text-[13px] text-[var(--text-secondary)] cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={warmupChecks[idx]}
+                    onChange={() =>
+                      setWarmupChecks((prev) => {
+                        const copy: [boolean, boolean, boolean] = [...prev];
+                        copy[idx] = !copy[idx];
+                        return copy;
+                      })
+                    }
+                    className="w-4 h-4 accent-[var(--accent)]"
+                  />
+                  <span
+                    className={
+                      warmupChecks[idx]
+                        ? 'line-through text-[var(--text-muted)]'
+                        : ''
+                    }
+                  >
+                    {t(`workout.${key}`)}
+                  </span>
+                </label>
+              ),
+            )}
+          </div>
+        )}
+      </div>
+
       {saveWarning && (
         <div className="surface-card border border-[var(--negative)] rounded-[12px] p-3 text-[13px] text-[var(--negative)]">
           {saveWarning}
@@ -276,7 +396,9 @@ export function WorkoutPage() {
         onStartTimer={(sec) => setEndsAtMs(Date.now() + sec * 1000)}
         onAddSeconds={(delta) =>
           setEndsAtMs((prev) =>
-            prev ? Math.max(Date.now(), prev) + delta * 1000 : Date.now() + delta * 1000,
+            prev
+              ? Math.max(Date.now(), prev) + delta * 1000
+              : Date.now() + delta * 1000,
           )
         }
         onStopTimer={() => setEndsAtMs(null)}
@@ -289,54 +411,86 @@ export function WorkoutPage() {
           const ex = item.exercise;
           const inc = getEquipmentIncrement(ex, gym);
           const painJoint = activeDraft.painMap[item.slot.id];
+          const isFormOpen = Boolean(expandedForms[item.slot.id]);
+          const lastSummary = getLastSessionSummaryForExercise(ex.id);
 
           return (
             <section
               key={item.slot.id}
               className="surface-card rounded-[16px] p-4 space-y-3"
             >
-              {/* Card Header */}
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] px-2 py-0.5 rounded-[6px] surface-raised text-[var(--text-muted)]">
-                      {t(`blocks.${item.slot.block}`)}
-                    </span>
-                    <span
-                      className={`text-[11px] px-2 py-0.5 rounded-[6px] font-medium ${
-                        item.recommendation.action === 'increase_weight' ||
-                        item.recommendation.action === 'level_up'
-                          ? 'bg-[var(--positive)]/15 text-[var(--positive)]'
-                          : item.recommendation.action === 'pain_caution' ||
-                              item.recommendation.action === 'deload_weight'
-                            ? 'bg-[var(--negative)]/15 text-[var(--negative)]'
-                            : 'surface-raised text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {t(`coach.action.${item.recommendation.action}`)}
-                    </span>
-                  </div>
-                  <h2 className="text-[17px] font-semibold mt-1.5">
-                    {ex.name[lang]}
-                  </h2>
-                  <p className="text-[12px] text-[var(--text-secondary)]">
-                    {t(
-                      item.recommendation.reasonKey,
-                      item.recommendation.reasonParams ?? {},
+              {/* Card Header with Thumbnail */}
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => toggleForm(item.slot.id)}
+                    aria-label={t('workout.showForm')}
+                    className="shrink-0 rounded-[10px] focus:outline-none"
+                  >
+                    <ExerciseThumb exercise={ex} size="md" />
+                  </button>
+
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] px-2 py-0.5 rounded-[6px] surface-raised text-[var(--text-muted)]">
+                        {t(`blocks.${item.slot.block}`)}
+                      </span>
+                      <span
+                        className={`text-[11px] px-2 py-0.5 rounded-[6px] font-medium ${
+                          item.recommendation.action === 'increase_weight' ||
+                          item.recommendation.action === 'level_up'
+                            ? 'bg-[var(--positive)]/15 text-[var(--positive)]'
+                            : item.recommendation.action === 'pain_caution' ||
+                                item.recommendation.action === 'deload_weight'
+                              ? 'bg-[var(--negative)]/15 text-[var(--negative)]'
+                              : 'surface-raised text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {t(`coach.action.${item.recommendation.action}`)}
+                      </span>
+                    </div>
+                    <h2 className="text-[16px] font-semibold mt-1 leading-snug">
+                      {ex.name[lang]}
+                    </h2>
+                    <p className="text-[12px] text-[var(--text-secondary)]">
+                      {t(
+                        item.recommendation.reasonKey,
+                        item.recommendation.reasonParams ?? {},
+                      )}
+                    </p>
+                    {lastSummary && (
+                      <div className="text-[12px] text-[var(--text-muted)] mt-1">
+                        {t('workout.lastTime')}:{' '}
+                        <span className="font-mono-num text-[var(--text-secondary)]">
+                          <bdi dir="ltr">{lastSummary}</bdi>
+                        </span>
+                      </div>
                     )}
-                  </p>
+                  </div>
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setInfoExercise(ex)}
-                    title={t('workout.info')}
-                    aria-label={t('workout.info')}
-                    className="h-9 w-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
+                    onClick={() => toggleForm(item.slot.id)}
+                    title={
+                      isFormOpen ? t('workout.hideForm') : t('workout.showForm')
+                    }
+                    aria-label={t('workout.showForm')}
+                    className={`h-9 px-2.5 rounded-[8px] text-[12px] font-medium flex items-center gap-1 border ${
+                      isFormOpen
+                        ? 'bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--accent)]'
+                        : 'surface-raised text-[var(--text-secondary)]'
+                    }`}
                   >
-                    <Info size={17} strokeWidth={1.5} />
+                    <Eye size={15} strokeWidth={1.5} />
+                    <span className="hidden sm:inline">
+                      {isFormOpen
+                        ? t('workout.hideForm')
+                        : t('workout.showForm')}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -345,7 +499,7 @@ export function WorkoutPage() {
                     aria-label={t('workout.swap')}
                     className="h-9 w-9 rounded-[8px] surface-raised flex items-center justify-center text-[var(--text-secondary)]"
                   >
-                    <ArrowLeftRight size={17} strokeWidth={1.5} />
+                    <ArrowLeftRight size={16} strokeWidth={1.5} />
                   </button>
                   <button
                     type="button"
@@ -358,10 +512,51 @@ export function WorkoutPage() {
                         : 'surface-raised text-[var(--text-secondary)]'
                     }`}
                   >
-                    <AlertTriangle size={17} strokeWidth={1.5} />
+                    <AlertTriangle size={16} strokeWidth={1.5} />
                   </button>
                 </div>
               </div>
+
+              {/* Inline Visual Form Panel (right inside workout!) */}
+              {isFormOpen && (
+                <div className="rounded-[12px] bg-[var(--bg-deepest)] border hairline-border p-3.5 space-y-3.5">
+                  <ExerciseMovementViewer exercise={ex} compact />
+                  <MuscleDiagram regions={ex.muscleRegions} />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                    <div className="space-y-1.5">
+                      <div className="text-[12px] font-medium text-[var(--positive)]">
+                        {t('workout.infoCues')}
+                      </div>
+                      <ul className="space-y-1 list-disc ps-4 text-[var(--text-primary)]">
+                        {ex.cues[lang].map((c) => (
+                          <li key={c}>{c}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="text-[12px] font-medium text-[var(--negative)]">
+                        {t('workout.infoMistakes')}
+                      </div>
+                      <ul className="space-y-1 list-disc ps-4 text-[var(--text-secondary)]">
+                        {ex.mistakes[lang].map((m) => (
+                          <li key={m}>{m}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  <a
+                    href={buildExerciseVideoUrl(ex)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-9 px-3 rounded-[8px] surface-raised text-[12px] text-[var(--text-secondary)] inline-flex items-center gap-1.5"
+                  >
+                    <span>{t('workout.watchVideo')}</span>
+                    <ExternalLink size={14} strokeWidth={1.5} />
+                  </a>
+                </div>
+              )}
 
               {painJoint && (
                 <div className="rounded-[10px] bg-[var(--negative)]/10 border border-[var(--negative)]/40 p-2.5 text-[12px] text-[var(--negative)] flex items-center justify-between gap-2">
@@ -379,6 +574,32 @@ export function WorkoutPage() {
                   </button>
                 </div>
               )}
+
+              {ex.trackingType === 'assisted_or_weighted' && (
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  {t('workout.assistHint')}
+                </div>
+              )}
+
+              {/* Column Headers */}
+              <div className="flex items-center justify-between gap-2 px-2.5 text-[11px] text-[var(--text-muted)]">
+                <span className="w-6 text-center">{t('workout.setCol')}</span>
+                <span className="flex-1 text-center">
+                  {ex.trackingType === 'weight_reps'
+                    ? t('workout.weightCol')
+                    : ex.trackingType === 'assisted_or_weighted'
+                      ? t('workout.assistCol')
+                      : t('workout.bwTag')}
+                </span>
+                <span className="flex-1 text-center">
+                  {ex.trackingType === 'time'
+                    ? t('workout.secondsCol')
+                    : t('workout.repsCol')}
+                </span>
+                <span className="w-28 text-end">
+                  {t('workout.rpeCol')} · {t('workout.doneCol')}
+                </span>
+              </div>
 
               {/* Sets Table */}
               <div className="space-y-2">
@@ -471,7 +692,8 @@ export function WorkoutPage() {
                               value={set.addedOrAssistedKg ?? 0}
                               onChange={(e) =>
                                 updateDraftSet(item.slot.id, idx, {
-                                  addedOrAssistedKg: Number(e.target.value) || 0,
+                                  addedOrAssistedKg:
+                                    Number(e.target.value) || 0,
                                 })
                               }
                               className="w-14 h-9 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
@@ -620,7 +842,7 @@ export function WorkoutPage() {
                           >
                             {[6, 7, 8, 9, 10].map((r) => (
                               <option key={r} value={r}>
-                                RPE {r}
+                                {r}
                               </option>
                             ))}
                           </select>
@@ -659,64 +881,7 @@ export function WorkoutPage() {
         })}
       </div>
 
-      {/* Info Modal */}
-      {infoExercise && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[85vh] overflow-y-auto pb-safe">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-[18px] font-semibold">
-                  {infoExercise.name[lang]}
-                </h3>
-                <div className="text-[13px] text-[var(--text-secondary)]">
-                  {infoExercise.primaryMuscles[lang]}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInfoExercise(null)}
-                className="h-9 w-9 rounded-[8px] surface-raised flex items-center justify-center"
-              >
-                <X size={18} strokeWidth={1.5} />
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              <h4 className="text-[13px] font-medium text-[var(--positive)]">
-                {t('workout.infoCues')}
-              </h4>
-              <ul className="space-y-1.5 text-[14px] text-[var(--text-primary)] list-disc ps-5">
-                {infoExercise.cues[lang].map((cue) => (
-                  <li key={cue}>{cue}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="space-y-2">
-              <h4 className="text-[13px] font-medium text-[var(--negative)]">
-                {t('workout.infoMistakes')}
-              </h4>
-              <ul className="space-y-1.5 text-[14px] text-[var(--text-secondary)] list-disc ps-5">
-                {infoExercise.mistakes[lang].map((m) => (
-                  <li key={m}>{m}</li>
-                ))}
-              </ul>
-            </div>
-
-            <a
-              href={buildExerciseVideoUrl(infoExercise)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full h-11 rounded-[10px] bg-[var(--accent)] text-[var(--accent-ink)] font-semibold text-[14px] flex items-center justify-center gap-2"
-            >
-              <span>{t('workout.watchVideo')}</span>
-              <ExternalLink size={16} strokeWidth={1.75} />
-            </a>
-          </div>
-        </div>
-      )}
-
-      {/* Swap Modal */}
+      {/* Swap Modal with thumbnails */}
       {swapTarget && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="w-full sm:max-w-md surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-3 pb-safe">
@@ -756,13 +921,16 @@ export function WorkoutPage() {
                         swapDraftExercise(swapTarget.slot.id, alt.id);
                         setSwapTarget(null);
                       }}
-                      className="w-full p-3 rounded-[12px] surface-raised text-start hover:border-[var(--accent)] transition-colors duration-150"
+                      className="w-full p-2.5 rounded-[12px] surface-raised text-start hover:border-[var(--accent)] transition-colors duration-150 flex items-center gap-3"
                     >
-                      <div className="text-[15px] font-medium">
-                        {alt.name[lang]}
-                      </div>
-                      <div className="text-[12px] text-[var(--text-muted)]">
-                        {alt.primaryMuscles[lang]}
+                      <ExerciseThumb exercise={alt} size="sm" />
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-medium truncate">
+                          {alt.name[lang]}
+                        </div>
+                        <div className="text-[12px] text-[var(--text-muted)] truncate">
+                          {alt.primaryMuscles[lang]}
+                        </div>
                       </div>
                     </button>
                   ))}

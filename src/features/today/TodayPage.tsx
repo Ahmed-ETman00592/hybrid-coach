@@ -1,12 +1,25 @@
-import { Check, Play, Scale, Utensils } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  ExternalLink,
+  Play,
+  Scale,
+  Utensils,
+  X,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { getTodayIso, useApp } from '../../app/AppContext';
-import { EXERCISES } from '../../data/exercises';
+import { buildExerciseVideoUrl, EXERCISES } from '../../data/exercises';
 import { LADDER_META, PPL_SLOTS } from '../../data/program';
-import { getMaxLadderLevel, generateWorkoutPlan } from '../../domain/coach';
-import type { DayType, LadderId, Language } from '../../domain/types';
+import { generateWorkoutPlan, getMaxLadderLevel } from '../../domain/coach';
+import type { DayType, Exercise, LadderId, Language } from '../../domain/types';
+import {
+  ExerciseMovementViewer,
+  ExerciseThumb,
+} from '../../ui/ExerciseVisual';
+import { MuscleDiagram } from '../../ui/MuscleDiagram';
 import { PatternGlyph } from '../../ui/PatternGlyph';
 
 export function TodayPage() {
@@ -25,6 +38,7 @@ export function TodayPage() {
     activeDraft,
     readinessScore,
     setReadinessScore,
+    setLadderLevel,
     switchCycleDay,
     logBodyWeight,
     logProteinDelta,
@@ -37,6 +51,8 @@ export function TodayPage() {
     profile ? String(profile.weightKg) : '74',
   );
   const [weightSavedFlag, setWeightSavedFlag] = useState(false);
+  const [inspectExercise, setInspectExercise] = useState<Exercise | null>(null);
+  const [activeLadderId, setActiveLadderId] = useState<LadderId | null>(null);
 
   const currentDay: DayType =
     activeDraft?.dayType ?? profile?.nextDayType ?? 'push';
@@ -88,6 +104,13 @@ export function TodayPage() {
   };
 
   const ladderEntries = Object.keys(LADDER_META) as LadderId[];
+
+  const activeLadderRungs = useMemo(() => {
+    if (!activeLadderId) return [];
+    return EXERCISES.filter((ex) => ex.ladderId === activeLadderId).sort(
+      (a, b) => (a.ladderLevel ?? 0) - (b.ladderLevel ?? 0),
+    );
+  }, [activeLadderId]);
 
   return (
     <div className="space-y-5">
@@ -175,33 +198,51 @@ export function TodayPage() {
           )}
         </div>
 
-        {/* Preview list of planned exercises */}
-        <div className="divide-y divide-[var(--border-hairline)]">
-          {todayPlan.map((item) => (
-            <div
-              key={item.slot.id}
-              className="py-2 flex items-center justify-between gap-3 text-[13px]"
-            >
-              <div className="min-w-0">
-                <span className="text-[var(--text-primary)] font-medium truncate block">
-                  {item.exercise.name[lang]}
-                </span>
-                <span className="text-[12px] text-[var(--text-muted)]">
-                  {t(`blocks.${item.slot.block}`)}
-                </span>
-              </div>
-              <span className="font-mono-num text-[12px] text-[var(--text-secondary)] shrink-0">
-                {item.targetSets} ×{' '}
-                {item.exercise.trackingType === 'time'
-                  ? `${item.slot.timeTargetSec ?? item.exercise.timeTargetSec ?? 30}s`
-                  : `${item.slot.repRange?.[0] ?? item.exercise.repRange?.[0] ?? 8}–${
-                      item.slot.repRange?.[1] ??
-                      item.exercise.repRange?.[1] ??
-                      12
-                    }`}
-              </span>
-            </div>
-          ))}
+        {/* Preview list of planned exercises with thumbnails */}
+        <div>
+          <div className="text-[11px] text-[var(--text-muted)] mb-2">
+            {t('today.tapToInspect')}
+          </div>
+          <div className="divide-y divide-[var(--border-hairline)]">
+            {todayPlan.map((item) => (
+              <button
+                key={item.slot.id}
+                type="button"
+                onClick={() => setInspectExercise(item.exercise)}
+                className="w-full py-2.5 flex items-center justify-between gap-3 text-start hover:bg-[var(--bg-raised)]/40 rounded-[8px] px-1 transition-colors duration-150"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <ExerciseThumb exercise={item.exercise} size="sm" />
+                  <div className="min-w-0">
+                    <span className="text-[14px] text-[var(--text-primary)] font-medium truncate block">
+                      {item.exercise.name[lang]}
+                    </span>
+                    <span className="text-[12px] text-[var(--text-muted)]">
+                      {t(`blocks.${item.slot.block}`)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono-num text-[12px] text-[var(--text-secondary)]">
+                    {item.targetSets} ×{' '}
+                    {item.exercise.trackingType === 'time'
+                      ? `${item.slot.timeTargetSec ?? item.exercise.timeTargetSec ?? 30}s`
+                      : `${item.slot.repRange?.[0] ?? item.exercise.repRange?.[0] ?? 8}–${
+                          item.slot.repRange?.[1] ??
+                          item.exercise.repRange?.[1] ??
+                          12
+                        }`}
+                  </span>
+                  <ChevronRight
+                    size={16}
+                    strokeWidth={1.5}
+                    className="text-[var(--text-muted)] icon-directional"
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
         </div>
 
         <button
@@ -361,7 +402,13 @@ export function TodayPage() {
 
       {/* Calisthenics & Core Ladders Strip */}
       <section className="surface-card rounded-[16px] p-4 space-y-3">
-        <h2 className="text-[15px] font-medium">{t('today.laddersTitle')}</h2>
+        <div>
+          <h2 className="text-[15px] font-medium">{t('today.laddersTitle')}</h2>
+          <p className="text-[12px] text-[var(--text-muted)]">
+            {t('today.laddersHint')}
+          </p>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {ladderEntries.map((id) => {
             const current = ladders[id] ?? 0;
@@ -370,20 +417,27 @@ export function TodayPage() {
               (ex) => ex.ladderId === id && (ex.ladderLevel ?? 0) === current,
             );
             return (
-              <div
+              <button
                 key={id}
-                className="surface-raised rounded-[12px] p-3 space-y-2"
+                type="button"
+                onClick={() => setActiveLadderId(id)}
+                className="surface-raised rounded-[12px] p-3 space-y-2 text-start hover:border-[var(--border-strong)] transition-colors duration-150"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-medium">
-                    {LADDER_META[id].name[lang]}
-                  </span>
-                  <span className="font-mono-num text-[12px] text-[var(--accent)]">
-                    {t('today.levelLabel', { level: current })}
-                  </span>
-                </div>
-                <div className="text-[12px] text-[var(--text-secondary)] truncate">
-                  {activeEx?.name[lang] ?? ''}
+                <div className="flex items-center gap-2.5">
+                  {activeEx && <ExerciseThumb exercise={activeEx} size="sm" />}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-medium truncate">
+                        {LADDER_META[id].name[lang]}
+                      </span>
+                      <span className="font-mono-num text-[12px] text-[var(--accent)] shrink-0">
+                        {t('today.levelLabel', { level: current })}
+                      </span>
+                    </div>
+                    <div className="text-[12px] text-[var(--text-secondary)] truncate mt-0.5">
+                      {activeEx?.name[lang] ?? ''}
+                    </div>
+                  </div>
                 </div>
                 <div className="flex gap-1">
                   {Array.from({ length: max + 1 }, (_, lvl) => (
@@ -397,7 +451,7 @@ export function TodayPage() {
                     />
                   ))}
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -427,7 +481,8 @@ export function TodayPage() {
                       {t(`days.${s.dayType}`)}
                     </div>
                     <div className="font-mono-num text-[12px] text-[var(--text-muted)]">
-                      {s.dateIso} · {t('today.setsCompleted', { count: setsCount })}
+                      {s.dateIso} ·{' '}
+                      {t('today.setsCompleted', { count: setsCount })}
                     </div>
                   </div>
                   <div className="font-mono-num text-[13px] text-[var(--text-secondary)]">
@@ -439,6 +494,167 @@ export function TodayPage() {
           </div>
         )}
       </section>
+
+      {/* Inspect Exercise Modal */}
+      {inspectExercise && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[90vh] overflow-y-auto pb-safe">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[18px] font-semibold">
+                  {inspectExercise.name[lang]}
+                </h3>
+                <div className="text-[13px] text-[var(--text-secondary)]">
+                  {inspectExercise.primaryMuscles[lang]}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectExercise(null)}
+                className="h-9 w-9 rounded-[8px] surface-raised flex items-center justify-center shrink-0"
+              >
+                <X size={18} strokeWidth={1.5} />
+              </button>
+            </div>
+
+            <ExerciseMovementViewer exercise={inspectExercise} />
+            <MuscleDiagram regions={inspectExercise.muscleRegions} />
+
+            <div className="space-y-2">
+              <h4 className="text-[13px] font-medium text-[var(--positive)]">
+                {t('workout.infoCues')}
+              </h4>
+              <ul className="space-y-1.5 text-[14px] text-[var(--text-primary)] list-disc ps-5">
+                {inspectExercise.cues[lang].map((cue) => (
+                  <li key={cue}>{cue}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="text-[13px] font-medium text-[var(--negative)]">
+                {t('workout.infoMistakes')}
+              </h4>
+              <ul className="space-y-1.5 text-[14px] text-[var(--text-secondary)] list-disc ps-5">
+                {inspectExercise.mistakes[lang].map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </div>
+
+            <a
+              href={buildExerciseVideoUrl(inspectExercise)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full h-10 rounded-[10px] surface-raised text-[var(--text-secondary)] font-medium text-[13px] flex items-center justify-center gap-2"
+            >
+              <span>{t('workout.watchVideo')}</span>
+              <ExternalLink size={15} strokeWidth={1.5} />
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* Ladder Roadmap Modal */}
+      {activeLadderId && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[88vh] overflow-y-auto pb-safe">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[18px] font-semibold">
+                  {LADDER_META[activeLadderId].name[lang]}
+                </h3>
+                <p className="text-[12px] text-[var(--text-muted)]">
+                  {t('today.laddersHint')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveLadderId(null)}
+                className="h-9 w-9 rounded-[8px] surface-raised flex items-center justify-center shrink-0"
+              >
+                <X size={18} strokeWidth={1.5} />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {activeLadderRungs.map((ex) => {
+                const lvl = ex.ladderLevel ?? 0;
+                const currentLvl = ladders[activeLadderId] ?? 0;
+                const isCurrent = lvl === currentLvl;
+                const isPassed = lvl < currentLvl;
+
+                return (
+                  <div
+                    key={ex.id}
+                    className={`rounded-[12px] p-3 border space-y-2 ${
+                      isCurrent
+                        ? 'bg-[var(--bg-raised)] border-[var(--accent)]'
+                        : 'bg-[var(--bg-deepest)] border-[var(--border-hairline)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <ExerciseThumb exercise={ex} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono-num text-[11px] px-2 py-0.5 rounded-[6px] surface-card text-[var(--accent)]">
+                            {t('today.levelLabel', { level: lvl })}
+                          </span>
+                          {isCurrent && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-[6px] bg-[var(--accent)]/15 text-[var(--accent)] font-medium">
+                              {t('today.currentLevelTag')}
+                            </span>
+                          )}
+                          {isPassed && (
+                            <Check
+                              size={14}
+                              strokeWidth={2}
+                              className="text-[var(--positive)]"
+                            />
+                          )}
+                        </div>
+                        <div className="text-[14px] font-medium mt-1">
+                          {ex.name[lang]}
+                        </div>
+                        <div className="text-[12px] text-[var(--text-secondary)]">
+                          {ex.trackingType === 'time'
+                            ? t('today.targetCriteriaTime', {
+                                sets: ex.defaultSets,
+                                sec: ex.timeTargetSec ?? 30,
+                              })
+                            : t('today.targetCriteriaReps', {
+                                sets: ex.defaultSets,
+                                maxRep: ex.repRange?.[1] ?? 10,
+                              })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setInspectExercise(ex)}
+                        className="h-8 px-2.5 rounded-[7px] surface-card text-[12px] text-[var(--text-secondary)]"
+                      >
+                        {t('workout.showForm')}
+                      </button>
+                      {!isCurrent && (
+                        <button
+                          type="button"
+                          onClick={() => void setLadderLevel(activeLadderId, lvl)}
+                          className="h-8 px-3 rounded-[7px] surface-card border border-[var(--border-strong)] text-[12px] font-medium text-[var(--text-primary)]"
+                        >
+                          {t('today.setLevelBtn')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
