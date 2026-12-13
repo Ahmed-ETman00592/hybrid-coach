@@ -2,12 +2,10 @@ import {
   CalendarOff,
   Check,
   ChevronRight,
-  Clock,
-  ExternalLink,
   Play,
   Scale,
   ShieldCheck,
-  Users,
+  Sparkles,
   Utensils,
   X,
 } from 'lucide-react';
@@ -15,26 +13,19 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { getTodayIso, useApp } from '../../app/AppContext';
-import { buildExerciseVideoUrl, EXERCISES } from '../../data/exercises';
-import { LADDER_META, PPL_SLOTS } from '../../data/program';
-import {
-  estimateWorkoutDuration,
-  generateWorkoutPlan,
-  getMaxLadderLevel,
-} from '../../domain/coach';
+import { EXERCISES } from '../../data/exercises';
+import { DAY_SEQUENCE, PPL_SLOTS } from '../../data/program';
+import { generateWorkoutPlan, normalizeDayType } from '../../domain/coach';
 import type {
   BreakReason,
-  CrowdLevel,
   DayType,
   Exercise,
-  LadderId,
   Language,
 } from '../../domain/types';
 import {
-  ExerciseMovementViewer,
+  ExerciseTechniquePanel,
   ExerciseThumb,
 } from '../../ui/ExerciseVisual';
-import { MuscleDiagram } from '../../ui/MuscleDiagram';
 import { PatternGlyph } from '../../ui/PatternGlyph';
 
 const BREAK_REASONS: BreakReason[] = [
@@ -58,16 +49,11 @@ export function TodayPage() {
     proteinLogs,
     nutritionTargets,
     sevenDayAvg,
-    crowdLevel,
-    setCrowdLevel,
     vacation,
     breakAnalysis,
     startVacation,
     endVacation,
     activeDraft,
-    readinessScore,
-    setReadinessScore,
-    setLadderLevel,
     switchCycleDay,
     logBodyWeight,
     logProteinDelta,
@@ -81,15 +67,14 @@ export function TodayPage() {
   );
   const [weightSavedFlag, setWeightSavedFlag] = useState(false);
   const [inspectExercise, setInspectExercise] = useState<Exercise | null>(null);
-  const [activeLadderId, setActiveLadderId] = useState<LadderId | null>(null);
 
-  // Break / Vacation modal state
   const [showBreakModal, setShowBreakModal] = useState(false);
   const [breakReason, setBreakReason] = useState<BreakReason>('exams');
   const [returnDateInput, setReturnDateInput] = useState('');
 
-  const currentDay: DayType =
-    activeDraft?.dayType ?? profile?.nextDayType ?? 'push';
+  const currentDay: DayType = normalizeDayType(
+    activeDraft?.dayType ?? profile?.nextDayType,
+  );
 
   const todayPlan = useMemo(
     () =>
@@ -100,15 +85,10 @@ export function TodayPage() {
         ladders,
         exercises: EXERCISES,
         sessions,
-        readinessScore,
+        readinessScore: 4,
         breakAnalysis,
       }),
-    [currentDay, gym, ladders, sessions, readinessScore, breakAnalysis],
-  );
-
-  const durationEst = useMemo(
-    () => estimateWorkoutDuration(todayPlan, crowdLevel),
-    [todayPlan, crowdLevel],
+    [currentDay, gym, ladders, sessions, breakAnalysis],
   );
 
   const todayProtein = useMemo(
@@ -149,117 +129,48 @@ export function TodayPage() {
     setReturnDateInput('');
   };
 
-  const ladderEntries = Object.keys(LADDER_META) as LadderId[];
-
-  const activeLadderRungs = useMemo(() => {
-    if (!activeLadderId) return [];
-    return EXERCISES.filter((ex) => ex.ladderId === activeLadderId).sort(
-      (a, b) => (a.ladderLevel ?? 0) - (b.ladderLevel ?? 0),
-    );
-  }, [activeLadderId]);
-
   const rampDropPct = Math.round((1 - breakAnalysis.loadFactor) * 100);
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Rest & Break / Vacation Manager Card */}
-      <section className="surface-card rounded-[16px] p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 text-[14px] font-medium">
-            <CalendarOff
-              size={18}
-              strokeWidth={1.5}
-              className={
-                breakAnalysis.status === 'on_vacation'
-                  ? 'text-[var(--accent)]'
-                  : 'text-[var(--text-secondary)]'
-              }
-            />
-            <span>{t('today.breakCardTitle')}</span>
-          </div>
-
-          {breakAnalysis.status === 'on_vacation' ? (
-            <button
-              type="button"
-              onClick={() => void endVacation()}
-              className="h-8 px-3 rounded-[8px] bg-[var(--accent)] text-[var(--accent-ink)] text-[12px] font-semibold"
-            >
-              {t('today.endBreakBtn')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowBreakModal(true)}
-              className="h-8 px-3 rounded-[8px] surface-raised text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              {t('today.takeBreakBtn')}
-            </button>
-          )}
-        </div>
-
-        {breakAnalysis.status === 'on_vacation' && vacation && (
-          <div className="rounded-[12px] bg-[var(--bg-deepest)] border border-[var(--accent)]/40 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[13px] font-medium text-[var(--accent)]">
-                {t('today.onVacationTitle', {
-                  reason: t(`breakReasons.${vacation.reason}`),
-                })}
-              </span>
-              <span className="font-mono-num text-[12px] text-[var(--text-muted)]">
-                {t('today.vacationDays', {
-                  days: breakAnalysis.daysSinceLast ?? 0,
-                })}
-              </span>
-            </div>
-            {vacation.returnDateIso && (
-              <div className="text-[12px] text-[var(--text-secondary)]">
-                {t('today.vacationReturnDate', {
-                  date: vacation.returnDateIso,
-                })}
-              </div>
-            )}
-            <div className="surface-raised rounded-[10px] p-2.5 space-y-1">
-              <div className="text-[12px] font-medium text-[var(--text-primary)]">
-                {t('today.homeMiniTitle')}
-              </div>
-              <div className="text-[12px] text-[var(--text-secondary)]">
-                {t('today.homeMiniItems')}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {breakAnalysis.status === 'trained_today' && (
-          <p className="text-[13px] text-[var(--positive)]">
-            {t('today.trainedTodayNotice')}
-          </p>
-        )}
-
-        {breakAnalysis.status === 'rest_recommended' && (
-          <p className="text-[13px] text-[var(--accent)]">
-            {t('today.restRecommendedNotice', {
-              count: breakAnalysis.consecutiveTrainingDays,
-            })}
-          </p>
-        )}
-
-        {(breakAnalysis.status === 'medium_ramp_in' ||
-          breakAnalysis.status === 'long_reentry') && (
-          <div className="rounded-[10px] bg-[var(--accent)]/10 border border-[var(--accent)]/35 p-2.5 flex items-start gap-2 text-[12px] text-[var(--accent)]">
-            <ShieldCheck size={16} strokeWidth={1.5} className="shrink-0 mt-0.5" />
-            <span>
-              {t('today.rampInNotice', {
-                days: breakAnalysis.daysSinceLast ?? 7,
-                pct: rampDropPct,
-              })}
+      {/* Compact Break / Re-entry Alert ONLY when relevant */}
+      {breakAnalysis.status === 'on_vacation' && vacation && (
+        <div className="rounded-[12px] bg-[var(--bg-card)] border border-[var(--accent)]/40 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 text-[12px] text-[var(--accent)] min-w-0">
+            <CalendarOff size={16} strokeWidth={1.6} className="shrink-0" />
+            <span className="truncate font-medium">
+              {t('today.onVacationTitle', {
+                reason: t(`breakReasons.${vacation.reason}`),
+              })}{' '}
+              · {t('today.vacationDays', { days: breakAnalysis.daysSinceLast ?? 0 })}
             </span>
           </div>
-        )}
-      </section>
+          <button
+            type="button"
+            onClick={() => void endVacation()}
+            className="h-8 px-3 rounded-[8px] bg-[var(--accent)] text-[var(--accent-ink)] text-[12px] font-semibold shrink-0"
+          >
+            {t('today.endBreakBtn')}
+          </button>
+        </div>
+      )}
 
-      {/* Hero Next Workout Card */}
+      {(breakAnalysis.status === 'medium_ramp_in' ||
+        breakAnalysis.status === 'long_reentry') && (
+        <div className="rounded-[12px] bg-[var(--accent)]/10 border border-[var(--accent)]/35 px-3.5 py-2.5 flex items-center gap-2 text-[12px] text-[var(--accent)]">
+          <ShieldCheck size={16} strokeWidth={1.5} className="shrink-0" />
+          <span>
+            {t('today.rampInNotice', {
+              days: breakAnalysis.daysSinceLast ?? 7,
+              pct: rampDropPct,
+            })}
+          </span>
+        </div>
+      )}
+
+      {/* Hero Next Workout Card FIRST */}
       <section className="surface-card rounded-[16px] p-4 sm:p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-[12px] surface-raised flex items-center justify-center text-[var(--accent)] shrink-0">
               <PatternGlyph kind={currentDay} className="w-6 h-6" />
@@ -268,150 +179,65 @@ export function TodayPage() {
               <div className="text-[12px] text-[var(--text-muted)]">
                 {t('today.nextWorkout')}
               </div>
-              <h1 className="text-[22px] font-semibold leading-snug">
+              <h1 className="text-[20px] sm:text-[22px] font-semibold leading-snug truncate">
                 {t(`days.${currentDay}`)}
               </h1>
-              <div className="text-[13px] text-[var(--text-secondary)]">
-                {t('today.exercisesCount', { count: todayPlan.length })}
-              </div>
             </div>
           </div>
 
-          {!activeDraft && (
-            <div className="flex gap-1 bg-[var(--bg-deepest)] p-1 rounded-[10px] border hairline-border">
-              {(['push', 'pull', 'legs'] as DayType[]).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => void switchCycleDay(d)}
-                  className={`h-8 px-2.5 rounded-[7px] text-[12px] font-medium transition-colors duration-150 ${
-                    currentDay === d
-                      ? 'bg-[var(--bg-raised)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {d === 'push'
-                    ? lang === 'ar'
-                      ? 'دفع'
-                      : 'Push'
-                    : d === 'pull'
-                      ? lang === 'ar'
-                        ? 'سحب'
-                        : 'Pull'
-                      : lang === 'ar'
-                        ? 'رجل'
-                        : 'Legs'}
-                </button>
-              ))}
-            </div>
+          {breakAnalysis.status !== 'on_vacation' && (
+            <button
+              type="button"
+              title={t('today.takeBreakBtn')}
+              aria-label={t('today.takeBreakBtn')}
+              onClick={() => setShowBreakModal(true)}
+              className="h-9 w-9 rounded-[9px] surface-raised flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
+            >
+              <CalendarOff size={16} strokeWidth={1.5} />
+            </button>
           )}
         </div>
 
-        {/* Estimated Duration + Gym Crowd Selector */}
-        <div className="surface-raised rounded-[12px] p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <Clock
-                size={16}
-                strokeWidth={1.5}
-                className="text-[var(--accent)] shrink-0"
-              />
-              <span className="text-[13px] text-[var(--text-secondary)]">
-                {t('today.estDurationLabel')}
-              </span>
-            </div>
-            <span className="font-mono-num text-[16px] font-semibold text-[var(--accent)]">
-              {t('today.durationRange', {
-                min: durationEst.minMinutes,
-                max: durationEst.maxMinutes,
-              })}
-            </span>
-          </div>
-
-          <div className="text-[11px] text-[var(--text-muted)]">
-            {t('today.durationBreakdown', {
-              warmup: durationEst.warmupMinutes,
-              work: durationEst.workRestMinutes,
-              cmin: durationEst.crowdBufferMin,
-              cmax: durationEst.crowdBufferMax,
-            })}
-          </div>
-
-          <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t hairline-border">
-            <span className="text-[12px] text-[var(--text-secondary)] inline-flex items-center gap-1.5">
-              <Users size={14} strokeWidth={1.5} />
-              <span>{t('today.crowdLabel')}</span>
-            </span>
-            <div className="grid grid-cols-3 gap-1.5 w-full sm:w-auto">
-              {(
-                [
-                  { id: 'quiet', label: t('today.crowdQuiet') },
-                  { id: 'moderate', label: t('today.crowdModerate') },
-                  { id: 'busy', label: t('today.crowdBusy') },
-                ] as { id: CrowdLevel; label: string }[]
-              ).map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => void setCrowdLevel(c.id)}
-                  className={`h-8 px-3 rounded-[7px] text-[12px] font-medium border transition-colors duration-150 ${
-                    crowdLevel === c.id
-                      ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-ink)]'
-                      : 'bg-[var(--bg-card)] border-[var(--border-hairline)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {durationEst.isBusyTip && (
-            <p className="text-[12px] text-[var(--text-secondary)] pt-1">
-              {t('today.busyTip')}
-            </p>
-          )}
-        </div>
-
-        {/* Readiness Selector */}
-        <div className="surface-raised rounded-[12px] p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] text-[var(--text-secondary)]">
-              {t('today.readinessLabel')}
-            </span>
-            <span className="font-mono-num text-[13px] font-medium text-[var(--accent)]">
-              {readinessScore} / 5
-            </span>
-          </div>
-          <div className="grid grid-cols-5 gap-2">
-            {[1, 2, 3, 4, 5].map((score) => (
+        {!activeDraft && (
+          <div className="grid grid-cols-4 gap-1 bg-[var(--bg-deepest)] p-1 rounded-[10px] border hairline-border">
+            {DAY_SEQUENCE.map((d) => (
               <button
-                key={score}
+                key={d}
                 type="button"
-                disabled={Boolean(activeDraft)}
-                onClick={() => setReadinessScore(score)}
-                className={`h-9 rounded-[8px] font-mono-num text-[14px] font-medium border transition-colors duration-150 disabled:opacity-60 ${
-                  readinessScore === score
-                    ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-ink)]'
-                    : 'bg-[var(--bg-card)] border-[var(--border-hairline)] text-[var(--text-secondary)]'
+                onClick={() => void switchCycleDay(d)}
+                className={`h-8 px-1.5 rounded-[7px] text-[12px] font-medium transition-colors duration-150 truncate ${
+                  currentDay === d
+                    ? 'bg-[var(--bg-raised)] text-[var(--text-primary)] border border-[var(--border-strong)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
                 }`}
               >
-                {score}
+                {t(`daysShort.${d}`)}
               </button>
             ))}
           </div>
-          {readinessScore <= 2 && (
-            <p className="text-[12px] text-[var(--accent)]">
-              {t('today.readinessLowNote')}
-            </p>
-          )}
-        </div>
+        )}
 
-        {/* Preview list of planned exercises with thumbnails */}
+        {/* BIG Start Workout CTA right near top */}
+        <button
+          type="button"
+          onClick={handleStartOrResume}
+          className="w-full h-12 rounded-[11px] bg-[var(--accent)] text-[var(--accent-ink)] font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity duration-150"
+        >
+          <Play size={18} strokeWidth={1.75} />
+          <span>
+            {activeDraft ? t('today.resumeWorkout') : t('today.startWorkout')}
+          </span>
+        </button>
+
+        {/* Compact Preview of Today's 6 Exercises */}
         <div>
-          <div className="text-[11px] text-[var(--text-muted)] mb-2">
-            {t('today.tapToInspect')}
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] mb-2">
+            <span>{t('today.tapToInspect')}</span>
+            <span className="font-mono-num">
+              {t('today.exercisesCount', { count: todayPlan.length })}
+            </span>
           </div>
+
           <div className="divide-y divide-[var(--border-hairline)]">
             {todayPlan.map((item) => (
               <button
@@ -426,8 +252,9 @@ export function TodayPage() {
                     <span className="text-[14px] text-[var(--text-primary)] font-medium truncate block">
                       {item.exercise.name[lang]}
                     </span>
-                    <span className="text-[12px] text-[var(--text-muted)]">
-                      {t(`blocks.${item.slot.block}`)}
+                    <span className="text-[12px] text-[var(--text-muted)] truncate block">
+                      {item.exercise.machineHint?.[lang] ??
+                        t(`blocks.${item.slot.block}`)}
                     </span>
                   </div>
                 </div>
@@ -436,7 +263,7 @@ export function TodayPage() {
                   <span className="font-mono-num text-[12px] text-[var(--text-secondary)]">
                     {item.targetSets} ×{' '}
                     {item.exercise.trackingType === 'time'
-                      ? `${item.slot.timeTargetSec ?? item.exercise.timeTargetSec ?? 30}s`
+                      ? `${item.slot.timeTargetSec ?? item.exercise.timeTargetSec ?? 35}s`
                       : `${item.slot.repRange?.[0] ?? item.exercise.repRange?.[0] ?? 8}–${
                           item.slot.repRange?.[1] ??
                           item.exercise.repRange?.[1] ??
@@ -452,21 +279,15 @@ export function TodayPage() {
               </button>
             ))}
           </div>
-        </div>
 
-        <button
-          type="button"
-          onClick={handleStartOrResume}
-          className="w-full h-12 rounded-[10px] bg-[var(--accent)] text-[var(--accent-ink)] font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity duration-150"
-        >
-          <Play size={18} strokeWidth={1.75} />
-          <span>
-            {activeDraft ? t('today.resumeWorkout') : t('today.startWorkout')}
-          </span>
-        </button>
+          <div className="mt-2.5 pt-2.5 border-t hairline-border flex items-center gap-1.5 text-[12px] text-[var(--positive)]">
+            <Sparkles size={14} strokeWidth={1.75} />
+            <span>{t('today.mobilityFooter')}</span>
+          </div>
+        </div>
       </section>
 
-      {/* Nutrition & Bodyweight Grid */}
+      {/* Lightweight Nutrition & Bodyweight Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* Protein & Calories Card */}
         <section className="surface-card rounded-[16px] p-4 space-y-3">
@@ -609,101 +430,6 @@ export function TodayPage() {
         </section>
       </div>
 
-      {/* Calisthenics & Core Ladders Strip */}
-      <section className="surface-card rounded-[16px] p-4 space-y-3">
-        <div>
-          <h2 className="text-[15px] font-medium">{t('today.laddersTitle')}</h2>
-          <p className="text-[12px] text-[var(--text-muted)]">
-            {t('today.laddersHint')}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {ladderEntries.map((id) => {
-            const current = ladders[id] ?? 0;
-            const max = getMaxLadderLevel(id, EXERCISES);
-            const activeEx = EXERCISES.find(
-              (ex) => ex.ladderId === id && (ex.ladderLevel ?? 0) === current,
-            );
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setActiveLadderId(id)}
-                className="surface-raised rounded-[12px] p-3 space-y-2 text-start hover:border-[var(--border-strong)] transition-colors duration-150"
-              >
-                <div className="flex items-center gap-2.5">
-                  {activeEx && <ExerciseThumb exercise={activeEx} size="sm" />}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-medium truncate">
-                        {LADDER_META[id].name[lang]}
-                      </span>
-                      <span className="font-mono-num text-[12px] text-[var(--accent)] shrink-0">
-                        {t('today.levelLabel', { level: current })}
-                      </span>
-                    </div>
-                    <div className="text-[12px] text-[var(--text-secondary)] truncate mt-0.5">
-                      {activeEx?.name[lang] ?? ''}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex gap-1">
-                  {Array.from({ length: max + 1 }, (_, lvl) => (
-                    <div
-                      key={lvl}
-                      className={`h-1.5 flex-1 rounded-full ${
-                        lvl <= current
-                          ? 'bg-[var(--accent)]'
-                          : 'bg-[var(--bg-card)]'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Recent Sessions */}
-      <section className="surface-card rounded-[16px] p-4 space-y-3">
-        <h2 className="text-[15px] font-medium">{t('today.recentSessions')}</h2>
-        {sessions.length === 0 ? (
-          <p className="text-[13px] text-[var(--text-secondary)]">
-            {t('today.noSessions')}
-          </p>
-        ) : (
-          <div className="divide-y divide-[var(--border-hairline)]">
-            {sessions.slice(0, 5).map((s) => {
-              const setsCount = s.exercises.reduce(
-                (acc, ex) => acc + ex.sets.length,
-                0,
-              );
-              return (
-                <div
-                  key={s.id}
-                  className="py-2.5 flex items-center justify-between gap-3 text-[13px]"
-                >
-                  <div>
-                    <div className="font-medium text-[var(--text-primary)]">
-                      {t(`days.${s.dayType}`)}
-                    </div>
-                    <div className="font-mono-num text-[12px] text-[var(--text-muted)]">
-                      {s.dateIso} ·{' '}
-                      {t('today.setsCompleted', { count: setsCount })}
-                    </div>
-                  </div>
-                  <div className="font-mono-num text-[13px] text-[var(--text-secondary)]">
-                    {s.totalVolumeKg} {t('today.volumeUnit')}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
       {/* Start Vacation / Break Modal */}
       {showBreakModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -766,7 +492,7 @@ export function TodayPage() {
         </div>
       )}
 
-      {/* Inspect Exercise Modal */}
+      {/* Inspect Exercise Technique Modal */}
       {inspectExercise && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[90vh] overflow-y-auto pb-safe">
@@ -788,141 +514,7 @@ export function TodayPage() {
               </button>
             </div>
 
-            <ExerciseMovementViewer exercise={inspectExercise} />
-            <MuscleDiagram regions={inspectExercise.muscleRegions} />
-
-            <div className="space-y-2">
-              <h4 className="text-[13px] font-medium text-[var(--positive)]">
-                {t('workout.infoCues')}
-              </h4>
-              <ul className="space-y-1.5 text-[14px] text-[var(--text-primary)] list-disc ps-5">
-                {inspectExercise.cues[lang].map((cue) => (
-                  <li key={cue}>{cue}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="space-y-2">
-              <h4 className="text-[13px] font-medium text-[var(--negative)]">
-                {t('workout.infoMistakes')}
-              </h4>
-              <ul className="space-y-1.5 text-[14px] text-[var(--text-secondary)] list-disc ps-5">
-                {inspectExercise.mistakes[lang].map((m) => (
-                  <li key={m}>{m}</li>
-                ))}
-              </ul>
-            </div>
-
-            <a
-              href={buildExerciseVideoUrl(inspectExercise)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full h-10 rounded-[10px] surface-raised text-[var(--text-secondary)] font-medium text-[13px] flex items-center justify-center gap-2"
-            >
-              <span>{t('workout.watchVideo')}</span>
-              <ExternalLink size={15} strokeWidth={1.5} />
-            </a>
-          </div>
-        </div>
-      )}
-
-      {/* Ladder Roadmap Modal */}
-      {activeLadderId && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[88vh] overflow-y-auto pb-safe">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-[18px] font-semibold">
-                  {LADDER_META[activeLadderId].name[lang]}
-                </h3>
-                <p className="text-[12px] text-[var(--text-muted)]">
-                  {t('today.laddersHint')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveLadderId(null)}
-                className="h-9 w-9 rounded-[8px] surface-raised flex items-center justify-center shrink-0"
-              >
-                <X size={18} strokeWidth={1.5} />
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              {activeLadderRungs.map((ex) => {
-                const lvl = ex.ladderLevel ?? 0;
-                const currentLvl = ladders[activeLadderId] ?? 0;
-                const isCurrent = lvl === currentLvl;
-                const isPassed = lvl < currentLvl;
-
-                return (
-                  <div
-                    key={ex.id}
-                    className={`rounded-[12px] p-3 border space-y-2 ${
-                      isCurrent
-                        ? 'bg-[var(--bg-raised)] border-[var(--accent)]'
-                        : 'bg-[var(--bg-deepest)] border-[var(--border-hairline)]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <ExerciseThumb exercise={ex} size="sm" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono-num text-[11px] px-2 py-0.5 rounded-[6px] surface-card text-[var(--accent)]">
-                            {t('today.levelLabel', { level: lvl })}
-                          </span>
-                          {isCurrent && (
-                            <span className="text-[11px] px-2 py-0.5 rounded-[6px] bg-[var(--accent)]/15 text-[var(--accent)] font-medium">
-                              {t('today.currentLevelTag')}
-                            </span>
-                          )}
-                          {isPassed && (
-                            <Check
-                              size={14}
-                              strokeWidth={2}
-                              className="text-[var(--positive)]"
-                            />
-                          )}
-                        </div>
-                        <div className="text-[14px] font-medium mt-1">
-                          {ex.name[lang]}
-                        </div>
-                        <div className="text-[12px] text-[var(--text-secondary)]">
-                          {ex.trackingType === 'time'
-                            ? t('today.targetCriteriaTime', {
-                                sets: ex.defaultSets,
-                                sec: ex.timeTargetSec ?? 30,
-                              })
-                            : t('today.targetCriteriaReps', {
-                                sets: ex.defaultSets,
-                                maxRep: ex.repRange?.[1] ?? 10,
-                              })}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setInspectExercise(ex)}
-                        className="h-8 px-2.5 rounded-[7px] surface-card text-[12px] text-[var(--text-secondary)]"
-                      >
-                        {t('workout.showForm')}
-                      </button>
-                      {!isCurrent && (
-                        <button
-                          type="button"
-                          onClick={() => void setLadderLevel(activeLadderId, lvl)}
-                          className="h-8 px-3 rounded-[7px] surface-card border border-[var(--border-strong)] text-[12px] font-medium text-[var(--text-primary)]"
-                        >
-                          {t('today.setLevelBtn')}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <ExerciseTechniquePanel exercise={inspectExercise} />
           </div>
         </div>
       )}

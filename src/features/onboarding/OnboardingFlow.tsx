@@ -97,7 +97,7 @@ export function OnboardingFlow() {
         goal,
         activityLevel,
         daysPerWeek,
-        nextDayType: 'push',
+        nextDayType: 'upper_a',
         phase: 'foundation',
         createdAt: now,
         updatedAt: now,

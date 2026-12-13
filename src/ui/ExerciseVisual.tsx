@@ -1,7 +1,5 @@
 import {
   AlertCircle,
-  CheckCircle2,
-  Columns2,
   Dumbbell,
   ExternalLink,
   Pause,
@@ -26,13 +24,13 @@ export function ExerciseThumb({
   const lang = (i18n.language === 'en' ? 'en' : 'ar') as Language;
   const [errored, setErrored] = useState(false);
 
-  const imgSrc = exercise.images?.[0];
+  const imgSrc = exercise.thumb || exercise.gif;
   useEffect(() => {
     setErrored(false);
   }, [exercise.id, imgSrc]);
 
   const dims =
-    size === 'sm' ? 'w-14 h-11 rounded-[8px]' : 'w-20 h-14 rounded-[10px]';
+    size === 'sm' ? 'w-12 h-12 rounded-[10px]' : 'w-16 h-16 rounded-[12px]';
 
   if (errored || !imgSrc) {
     return (
@@ -46,20 +44,20 @@ export function ExerciseThumb({
 
   return (
     <div
-      className={`${dims} overflow-hidden bg-[#101012] border hairline-border shrink-0 relative`}
+      className={`${dims} overflow-hidden bg-[#f4f4f5] border hairline-border shrink-0 relative`}
     >
       <img
         src={imgSrc}
         alt={exercise.name[lang]}
         loading="lazy"
         onError={() => setErrored(true)}
-        className="w-full h-full object-cover"
+        className="w-full h-full object-contain p-0.5"
       />
     </div>
   );
 }
 
-export function ExerciseMovementViewer({
+export function ExerciseTechniquePanel({
   exercise,
   compact = false,
 }: {
@@ -68,127 +66,62 @@ export function ExerciseMovementViewer({
 }) {
   const { t, i18n } = useTranslation();
   const lang = (i18n.language === 'en' ? 'en' : 'ar') as Language;
-  const [mode, setMode] = useState<'side' | 'animate'>('side');
-  const [playing, setPlaying] = useState(true);
-  const [frameIndex, setFrameIndex] = useState<0 | 1>(0);
+  const [animate, setAnimate] = useState(true);
+  const [showMuscles, setShowMuscles] = useState(false);
 
   useEffect(() => {
-    if (mode !== 'animate' || !playing) return;
-    const id = window.setInterval(() => {
-      setFrameIndex((prev) => (prev === 0 ? 1 : 0));
-    }, 1100);
-    return () => window.clearInterval(id);
-  }, [mode, playing]);
-
-  const frameLabels = [t('visuals.startFrame'), t('visuals.endFrame')];
+    setAnimate(true);
+  }, [exercise.id]);
 
   return (
-    <div className="space-y-2.5">
-      {/* Mode switcher */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-medium text-[var(--text-secondary)]">
-          {t('visuals.movementDemo')}
-        </span>
-        <div className="flex items-center gap-1 bg-[var(--bg-deepest)] p-1 rounded-[8px] border hairline-border">
-          <button
-            type="button"
-            onClick={() => setMode('side')}
-            className={`h-7 px-2.5 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
-              mode === 'side'
-                ? 'bg-[var(--bg-raised)] text-[var(--text-primary)]'
-                : 'text-[var(--text-muted)]'
-            }`}
-          >
-            <Columns2 size={13} strokeWidth={1.5} />
-            <span>{t('visuals.twoFrames')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('animate');
-              setPlaying(true);
-            }}
-            className={`h-7 px-2.5 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
-              mode === 'animate'
-                ? 'bg-[var(--bg-raised)] text-[var(--text-primary)]'
-                : 'text-[var(--text-muted)]'
-            }`}
-          >
-            <Play size={13} strokeWidth={1.5} />
-            <span>{t('visuals.animate')}</span>
-          </button>
-        </div>
+    <div className="rounded-[14px] bg-[var(--bg-deepest)] border hairline-border p-3 space-y-3">
+      {/* Machine Hint Badge + Animate/Freeze Control */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        {exercise.machineHint ? (
+          <span className="text-[12px] px-2.5 py-1 rounded-[7px] bg-[var(--accent)]/15 text-[var(--accent)] font-medium">
+            {exercise.machineHint[lang]}
+          </span>
+        ) : (
+          <span className="text-[12px] font-medium text-[var(--text-secondary)]">
+            {t('visuals.movementDemo')}
+          </span>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setAnimate((a) => !a)}
+          className="h-8 px-2.5 rounded-[8px] surface-raised text-[12px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 shrink-0"
+        >
+          {animate ? (
+            <>
+              <Pause size={13} strokeWidth={1.75} />
+              <span>{t('visuals.freeze')}</span>
+            </>
+          ) : (
+            <>
+              <Play size={13} strokeWidth={1.75} />
+              <span>{t('visuals.playMotion')}</span>
+            </>
+          )}
+        </button>
       </div>
 
-      {/* Frames display */}
-      {mode === 'side' ? (
-        <div className="grid grid-cols-2 gap-2.5">
-          {([0, 1] as const).map((idx) => (
-            <div
-              key={idx}
-              className="rounded-[12px] overflow-hidden bg-[#101012] border hairline-border relative"
-            >
-              <div
-                className={
-                  compact ? 'aspect-[4/3] max-h-40 w-full' : 'aspect-[4/3]'
-                }
-              >
-                <img
-                  src={exercise.images[idx]}
-                  alt={`${exercise.name[lang]} - ${frameLabels[idx]}`}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="px-2.5 py-1.5 bg-[var(--bg-deepest)] border-t hairline-border flex items-center justify-between gap-2">
-                <span className="text-[12px] font-medium text-[var(--text-primary)]">
-                  {frameLabels[idx]}
-                </span>
-                <span className="font-mono-num text-[11px] w-5 h-5 rounded-[5px] surface-raised text-[var(--accent)] flex items-center justify-center">
-                  {idx + 1}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="rounded-[12px] overflow-hidden bg-[#101012] border hairline-border relative">
-          <div className="aspect-[16/10] max-h-56 w-full mx-auto">
-            <img
-              src={exercise.images[frameIndex]}
-              alt={`${exercise.name[lang]} - ${frameLabels[frameIndex]}`}
-              className="w-full h-full object-contain bg-[#101012]"
-            />
-          </div>
-          <div className="px-3 py-2 bg-[var(--bg-deepest)] border-t hairline-border flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-mono-num text-[11px] px-1.5 py-0.5 rounded-[5px] bg-[var(--accent)] text-[var(--accent-ink)] font-semibold">
-                {frameIndex + 1}/2
-              </span>
-              <span className="text-[13px] font-medium">
-                {frameLabels[frameIndex]}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setPlaying((p) => !p)}
-              className="h-8 px-2.5 rounded-[7px] surface-raised text-[12px] font-medium inline-flex items-center gap-1.5"
-            >
-              {playing ? (
-                <Pause size={13} strokeWidth={1.5} />
-              ) : (
-                <Play size={13} strokeWidth={1.5} />
-              )}
-              <span>{playing ? t('visuals.pause') : t('visuals.play')}</span>
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Neutral Clean Stage for 3D Anatomical GIF */}
+      <div className="rounded-[12px] overflow-hidden bg-[#f4f4f5] border hairline-border flex items-center justify-center">
+        <img
+          src={animate ? exercise.gif : exercise.thumb}
+          alt={exercise.name[lang]}
+          className={`w-full object-contain ${
+            compact ? 'max-h-56' : 'max-h-72'
+          }`}
+        />
+      </div>
 
       {/* Tempo & Breathing */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="surface-raised rounded-[10px] px-3 py-2 flex items-center gap-2.5">
           <Timer
-            size={16}
+            size={15}
             strokeWidth={1.5}
             className="text-[var(--accent)] shrink-0"
           />
@@ -203,7 +136,7 @@ export function ExerciseMovementViewer({
         </div>
         <div className="surface-raised rounded-[10px] px-3 py-2 flex items-center gap-2.5">
           <Wind
-            size={16}
+            size={15}
             strokeWidth={1.5}
             className="text-[var(--positive)] shrink-0"
           />
@@ -217,78 +150,58 @@ export function ExerciseMovementViewer({
           </div>
         </div>
       </div>
-    </div>
-  );
-}
 
-export function ExerciseInlineStrip({ exercise }: { exercise: Exercise }) {
-  const { t, i18n } = useTranslation();
-  const lang = (i18n.language === 'en' ? 'en' : 'ar') as Language;
-  const [showDetails, setShowDetails] = useState(false);
-
-  return (
-    <div className="rounded-[12px] bg-[var(--bg-deepest)] border hairline-border p-3 space-y-3">
-      <ExerciseMovementViewer exercise={exercise} compact />
-
-      {/* Top 2 form cues + #1 common mistake */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
-        <div className="surface-card rounded-[10px] p-2.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[var(--positive)] font-medium">
-            <CheckCircle2 size={14} strokeWidth={1.75} />
-            <span>{t('workout.doThis')}</span>
-          </div>
-          <ul className="space-y-1 text-[var(--text-primary)] list-disc ps-4">
-            {exercise.cues[lang].slice(0, 2).map((cue) => (
-              <li key={cue}>{cue}</li>
-            ))}
-          </ul>
+      {/* Numbered 3-Step Execution Cues */}
+      <div className="surface-card rounded-[12px] p-3 space-y-2">
+        <div className="text-[12px] font-semibold text-[var(--positive)]">
+          {t('workout.infoCues')}
         </div>
-
-        <div className="surface-card rounded-[10px] p-2.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[var(--negative)] font-medium">
-            <AlertCircle size={14} strokeWidth={1.75} />
-            <span>{t('workout.avoidThis')}</span>
-          </div>
-          <ul className="space-y-1 text-[var(--text-secondary)] list-disc ps-4">
-            {exercise.mistakes[lang].slice(0, 2).map((m) => (
-              <li key={m}>{m}</li>
-            ))}
-          </ul>
-        </div>
+        <ol className="space-y-1.5 text-[13px] text-[var(--text-primary)]">
+          {exercise.cues[lang].map((cue, idx) => (
+            <li key={cue} className="flex items-start gap-2">
+              <span className="font-mono-num text-[11px] w-5 h-5 rounded-full bg-[var(--positive)]/15 text-[var(--positive)] flex items-center justify-center shrink-0 mt-0.5 font-semibold">
+                {idx + 1}
+              </span>
+              <span>{cue}</span>
+            </li>
+          ))}
+        </ol>
       </div>
 
-      {/* Expand Muscle Map & YouTube backup */}
+      {/* Common Mistakes */}
+      <div className="rounded-[12px] bg-[var(--negative)]/10 border border-[var(--negative)]/25 p-3 space-y-1.5">
+        <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--negative)]">
+          <AlertCircle size={14} strokeWidth={1.75} />
+          <span>{t('workout.avoidThis')}</span>
+        </div>
+        <ul className="space-y-1 text-[12px] text-[var(--text-secondary)] list-disc ps-4">
+          {exercise.mistakes[lang].map((m) => (
+            <li key={m}>{m}</li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Muscle Map Toggle + YouTube Shorts Link */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <button
           type="button"
-          onClick={() => setShowDetails((s) => !s)}
-          className="h-8 px-2.5 rounded-[7px] surface-raised text-[12px] font-medium text-[var(--text-secondary)]"
+          onClick={() => setShowMuscles((s) => !s)}
+          className="h-9 px-3 rounded-[8px] surface-raised text-[12px] font-medium text-[var(--text-secondary)]"
         >
-          {showDetails
-            ? t('workout.hideMuscleMap')
-            : t('workout.showMuscleMap')}
+          {showMuscles ? t('workout.hideMuscleMap') : t('workout.showMuscleMap')}
         </button>
         <a
           href={buildExerciseVideoUrl(exercise)}
           target="_blank"
           rel="noopener noreferrer"
-          className="h-8 px-2.5 rounded-[7px] surface-raised text-[12px] text-[var(--text-secondary)] inline-flex items-center gap-1.5"
+          className="h-9 px-3.5 rounded-[8px] bg-[var(--accent)]/15 border border-[var(--accent)]/35 text-[var(--accent)] text-[12px] font-semibold inline-flex items-center gap-1.5"
         >
           <span>{t('workout.watchVideo')}</span>
-          <ExternalLink size={13} strokeWidth={1.5} />
+          <ExternalLink size={13} strokeWidth={1.75} />
         </a>
       </div>
 
-      {showDetails && (
-        <div className="space-y-2.5">
-          <MuscleDiagram regions={exercise.muscleRegions} />
-          {exercise.cues[lang].length > 2 && (
-            <div className="text-[12px] text-[var(--text-secondary)] px-1">
-              • {exercise.cues[lang].slice(2).join(' · ')}
-            </div>
-          )}
-        </div>
-      )}
+      {showMuscles && <MuscleDiagram regions={exercise.muscleRegions} />}
     </div>
   );
 }

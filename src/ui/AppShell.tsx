@@ -1,14 +1,30 @@
-import { BookOpen, Dumbbell, Home, Settings, X } from 'lucide-react';
+import {
+  Dumbbell,
+  Home,
+  Settings,
+  Timer,
+  TrendingUp,
+  X,
+} from 'lucide-react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router-dom';
 import { useApp } from '../app/AppContext';
+import { RestTimerDock } from '../features/workout/RestTimerDock';
 import { PatternGlyph } from './PatternGlyph';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
-  const { profile, setLanguage, activeDraft, isDemoMode, exitDemoMode } =
-    useApp();
+  const {
+    profile,
+    setLanguage,
+    activeDraft,
+    restDockVisible,
+    openRestDock,
+    closeRestDock,
+    isDemoMode,
+    exitDemoMode,
+  } = useApp();
   const currentLang = profile?.language ?? 'ar';
 
   const navItems = [
@@ -19,7 +35,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       Icon: Dumbbell,
       hasLiveDot: Boolean(activeDraft),
     },
-    { to: '/library', label: t('nav.library'), Icon: BookOpen },
+    { to: '/progress', label: t('nav.progress'), Icon: TrendingUp },
     { to: '/settings', label: t('nav.settings'), Icon: Settings },
   ];
 
@@ -74,16 +90,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void setLanguage(currentLang === 'ar' ? 'en' : 'ar')}
-          className="h-9 px-3 rounded-[8px] surface-raised text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 flex items-center justify-between"
-        >
-          <span>{currentLang === 'ar' ? 'English' : 'العربية'}</span>
-          <span className="font-mono-num text-[12px] text-[var(--text-muted)]">
-            {currentLang === 'ar' ? 'EN' : 'AR'}
-          </span>
-        </button>
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() =>
+              restDockVisible ? closeRestDock() : openRestDock()
+            }
+            className={`w-full h-9 px-3 rounded-[8px] border text-[13px] font-medium transition-colors duration-150 flex items-center justify-between ${
+              restDockVisible
+                ? 'bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--accent)]'
+                : 'surface-raised text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2">
+              <Timer size={15} strokeWidth={1.5} />
+              <span>{t('workout.restTimer')}</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void setLanguage(currentLang === 'ar' ? 'en' : 'ar')}
+            className="w-full h-9 px-3 rounded-[8px] surface-raised text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 flex items-center justify-between"
+          >
+            <span>{currentLang === 'ar' ? 'English' : 'العربية'}</span>
+            <span className="font-mono-num text-[12px] text-[var(--text-muted)]">
+              {currentLang === 'ar' ? 'EN' : 'AR'}
+            </span>
+          </button>
+        </div>
       </aside>
 
       {/* Mobile top bar */}
@@ -94,23 +129,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="text-[15px] font-semibold">
               <bdi dir="ltr">{t('app.name')}</bdi>
             </span>
-            <span className="text-[12px] text-[var(--text-muted)] px-2 py-0.5 rounded-[6px] bg-[var(--bg-card)] border hairline-border">
-              {phaseLabel}
-            </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void setLanguage(currentLang === 'ar' ? 'en' : 'ar')}
-            className="h-8 px-2.5 rounded-[8px] surface-raised text-[12px] font-medium font-mono-num text-[var(--text-secondary)]"
-          >
-            {currentLang === 'ar' ? 'EN' : 'AR'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label={t('workout.restTimer')}
+              onClick={() =>
+                restDockVisible ? closeRestDock() : openRestDock()
+              }
+              className={`h-8 w-8 rounded-[8px] border flex items-center justify-center ${
+                restDockVisible
+                  ? 'bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--accent)]'
+                  : 'surface-raised text-[var(--text-secondary)]'
+              }`}
+            >
+              <Timer size={16} strokeWidth={1.6} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void setLanguage(currentLang === 'ar' ? 'en' : 'ar')}
+              className="h-8 px-2.5 rounded-[8px] surface-raised text-[12px] font-medium font-mono-num text-[var(--text-secondary)]"
+            >
+              {currentLang === 'ar' ? 'EN' : 'AR'}
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main content */}
-      <main className="flex-1 md:ms-60 pb-24 md:pb-10">
+      <main
+        className={`flex-1 md:ms-60 ${
+          restDockVisible ? 'pb-36 md:pb-24' : 'pb-24 md:pb-10'
+        }`}
+      >
         {isDemoMode && (
           <div className="bg-[var(--accent)]/15 border-b border-[var(--accent)]/40 px-4 py-2 flex items-center justify-between gap-2 text-[12px]">
             <span className="font-medium text-[var(--accent)]">
@@ -130,6 +182,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
       </main>
+
+      {/* Always-Visible Docked Rest Timer */}
+      <RestTimerDock />
 
       {/* Mobile bottom tab bar */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--bg-deepest)]/95 backdrop-blur-sm border-t hairline-border pb-safe">

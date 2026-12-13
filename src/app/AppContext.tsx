@@ -28,12 +28,18 @@ import {
 } from '../db/repository';
 import {
   analyzeBreakStatus,
+  buildPrefillSets,
   computeSessionVolumeKg,
+  evaluateDoubleProgression,
   evaluateLadderProgression,
   generateWorkoutPlan,
   getMaxLadderLevel,
   getNextDayType,
+  getRecentExerciseLogs,
+  normalizeDayType,
+  postponeSlotToEnd,
   rehydrateExercise,
+  selectExerciseForSlot,
 } from '../domain/coach';
 import {
   calculateNutritionTargets,
@@ -73,7 +79,42 @@ export interface ActiveWorkoutDraft {
   formMap: Record<string, FormQuality>;
 }
 
-const DRAFT_STORAGE_KEY = 'hc_active_workout_draft_v1';
+const DRAFT_STORAGE_KEY = 'hc_active_workout_draft_v4';
+const LEGACY_DRAFT_STORAGE_KEYS = [
+  'hc_active_workout_draft_v1',
+  'hc_active_workout_draft_v2',
+  'hc_active_workout_draft_v3',
+];
+const REST_TIMER_STORAGE_KEY = 'hc_rest_timer_v1';
+
+interface PersistedRestTimer {
+  endsAtMs: number | null;
+  totalSec: number;
+}
+
+function loadPersistedRestTimer(): PersistedRestTimer {
+  try {
+    const raw = window.localStorage.getItem(REST_TIMER_STORAGE_KEY);
+    if (!raw) return { endsAtMs: null, totalSec: 90 };
+    const parsed = JSON.parse(raw) as Partial<PersistedRestTimer>;
+    if (
+      typeof parsed.endsAtMs === 'number' &&
+      Number.isFinite(parsed.endsAtMs) &&
+      parsed.endsAtMs > Date.now() - 5 * 60 * 1000
+    ) {
+      return {
+        endsAtMs: parsed.endsAtMs,
+        totalSec:
+          typeof parsed.totalSec === 'number' && parsed.totalSec > 0
+            ? parsed.totalSec
+            : 90,
+      };
+    }
+    return { endsAtMs: null, totalSec: 90 };
+  } catch {
+    return { endsAtMs: null, totalSec: 90 };
+  }
+}
 
 export function getTodayIso(): string {
   const now = new Date();
@@ -101,6 +142,14 @@ interface AppContextValue {
   startVacation: (reason: BreakReason, returnDateIso?: string) => Promise<void>;
   endVacation: () => Promise<void>;
   activeDraft: ActiveWorkoutDraft | null;
+  restEndsAtMs: number | null;
+  restTotalSec: number;
+  restDockVisible: boolean;
+  startRestTimer: (seconds: number) => void;
+  adjustRestTimer: (deltaSeconds: number) => void;
+  stopRestTimer: () => void;
+  openRestDock: () => void;
+  closeRestDock: () => void;
   readinessScore: number;
   setReadinessScore: (score: number) => void;
   setLanguage: (lang: Language) => Promise<void>;
@@ -119,7 +168,14 @@ interface AppContextValue {
     patch: Partial<SetLog>,
   ) => void;
   addDraftSet: (slotId: string) => void;
-  swapDraftExercise: (slotId: string, newExerciseId: string) => void;
+  removeDraftSet: (slotId: string, setIndex: number) => void;
+  swapDraftExercise: (
+    slotId: string,
+    newExerciseId: string,
+    makeDefault?: boolean,
+  ) => void;
+  resetSlotPreference: (slotId: string) => void;
+  postponeDraftExercise: (slotId: string) => void;
   setDraftPain: (slotId: string, joint: JointName | undefined) => void;
   setDraftFormQuality: (slotId: string, quality: FormQuality) => void;
   discardWorkout: () => void;
@@ -139,6 +195,9 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 function loadPersistedDraft(): ActiveWorkoutDraft | null {
   try {
+    for (const k of LEGACY_DRAFT_STORAGE_KEYS) {
+      window.localStorage.removeItem(k);
+    }
     const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ActiveWorkoutDraft;
@@ -169,17 +228,80 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraft | null>(
     () => (typeof window !== 'undefined' ? loadPersistedDraft() : null),
   );
+  const [restTimer, setRestTimer] = useState<PersistedRestTimer>(() =>
+    typeof window !== 'undefined'
+      ? loadPersistedRestTimer()
+      : { endsAtMs: null, totalSec: 90 },
+  );
+  const [restDockOpen, setRestDockOpen] = useState(false);
+
+  const restDockVisible = Boolean(
+    activeDraft || restTimer.endsAtMs !== null || restDockOpen,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (restTimer.endsAtMs !== null) {
+      window.localStorage.setItem(
+        REST_TIMER_STORAGE_KEY,
+        JSON.stringify(restTimer),
+      );
+    } else {
+      window.localStorage.removeItem(REST_TIMER_STORAGE_KEY);
+    }
+  }, [restTimer]);
+
+  const startRestTimer = useCallback((seconds: number) => {
+    const clamped = Math.max(5, Math.round(seconds));
+    setRestTimer({
+      endsAtMs: Date.now() + clamped * 1000,
+      totalSec: clamped,
+    });
+  }, []);
+
+  const adjustRestTimer = useCallback((deltaSeconds: number) => {
+    setRestTimer((prev) => {
+      const now = Date.now();
+      const currentRem = prev.endsAtMs
+        ? Math.max(0, Math.ceil((prev.endsAtMs - now) / 1000))
+        : 0;
+      const nextRem = Math.max(5, currentRem + deltaSeconds);
+      return {
+        endsAtMs: now + nextRem * 1000,
+        totalSec: Math.max(prev.totalSec, nextRem),
+      };
+    });
+  }, []);
+
+  const stopRestTimer = useCallback(() => {
+    setRestTimer((prev) => ({ ...prev, endsAtMs: null }));
+  }, []);
+
+  const openRestDock = useCallback(() => {
+    setRestDockOpen(true);
+  }, []);
+
+  const closeRestDock = useCallback(() => {
+    setRestDockOpen(false);
+    setRestTimer((prev) => ({ ...prev, endsAtMs: null }));
+  }, []);
 
   const hydrateFromDb = useCallback(async () => {
     const state = await loadAppState();
-    setProfile(state.profile);
+    const normalizedProfile = state.profile
+      ? {
+          ...state.profile,
+          nextDayType: normalizeDayType(state.profile.nextDayType),
+        }
+      : null;
+    setProfile(normalizedProfile);
     setGym(state.gym);
     setLadders(state.ladders);
     setSessions(state.sessions);
     setBodyWeights(state.bodyWeights);
     setProteinLogs(state.proteinLogs);
-    if (state.profile) {
-      changeAppLanguage(state.profile.language);
+    if (normalizedProfile) {
+      changeAppLanguage(normalizedProfile.language);
     }
     setReady(true);
   }, []);
@@ -516,10 +638,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const removeDraftSet = useCallback((slotId: string, setIndex: number) => {
+    setActiveDraft((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        items: prev.items.map((item) => {
+          if (item.slot.id !== slotId || item.prefillSets.length <= 1) {
+            return item;
+          }
+          const filtered = item.prefillSets
+            .filter((_, idx) => idx !== setIndex)
+            .map((s, idx) => ({ ...s, setNumber: idx + 1 }));
+          return { ...item, prefillSets: filtered };
+        }),
+      };
+    });
+  }, []);
+
   const swapDraftExercise = useCallback(
-    (slotId: string, newExerciseId: string) => {
+    (slotId: string, newExerciseId: string, makeDefault?: boolean) => {
       const targetEx = EXERCISES.find((e) => e.id === newExerciseId);
       if (!targetEx) return;
+      if (makeDefault) {
+        void saveGym({
+          ...gym,
+          preferredSlotExercises: {
+            ...(gym.preferredSlotExercises ?? {}),
+            [slotId]: newExerciseId,
+          },
+        });
+      }
+      const slot = PPL_SLOTS.find((s) => s.id === slotId);
+      const recentLogs = getRecentExerciseLogs(targetEx.id, sessions);
+      const latestLog = recentLogs[0];
+      const rec = evaluateDoubleProgression(
+        targetEx,
+        recentLogs,
+        gym,
+        slot?.repRange,
+      );
+
       setActiveDraft((prev) => {
         if (!prev) return null;
         const nextSwapped = { ...prev.swappedFromMap };
@@ -528,34 +687,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!nextSwapped[slotId]) {
             nextSwapped[slotId] = item.exercise.id;
           }
-          const newSets: SetLog[] = Array.from(
-            { length: item.targetSets },
-            (_, idx) => ({
-              setNumber: idx + 1,
-              weightKg:
-                targetEx.trackingType === 'weight_reps' ? 10 : undefined,
-              addedOrAssistedKg:
-                targetEx.trackingType === 'assisted_or_weighted' ? 0 : undefined,
-              reps:
-                targetEx.trackingType === 'time'
-                  ? undefined
-                  : targetEx.repRange?.[0] ?? 8,
-              seconds:
-                targetEx.trackingType === 'time'
-                  ? targetEx.timeTargetSec ?? 30
-                  : undefined,
-              rpe: 7,
-              completed: false,
-            }),
+          const newSets = buildPrefillSets(
+            targetEx,
+            item.targetSets,
+            latestLog,
+            rec,
+            item.slot.repRange,
+            item.slot.timeTargetSec,
           );
           return {
             ...item,
             exercise: targetEx,
             prefillSets: newSets,
-            recommendation: {
-              action: 'baseline' as const,
-              reasonKey: 'coach.reason.baseline',
-            },
+            recommendation: rec,
           };
         });
         return {
@@ -565,8 +709,73 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       });
     },
-    [],
+    [gym, saveGym, sessions],
   );
+
+  const resetSlotPreference = useCallback(
+    (slotId: string) => {
+      if (!gym.preferredSlotExercises?.[slotId]) return;
+      const nextPrefs = { ...gym.preferredSlotExercises };
+      delete nextPrefs[slotId];
+      const nextGym: GymProfile = {
+        ...gym,
+        preferredSlotExercises:
+          Object.keys(nextPrefs).length > 0 ? nextPrefs : undefined,
+      };
+      void saveGym(nextGym);
+
+      const slot = PPL_SLOTS.find((s) => s.id === slotId);
+      if (!slot) return;
+      const defaultEx = selectExerciseForSlot(slot, nextGym, ladders, EXERCISES);
+      const recentLogs = getRecentExerciseLogs(defaultEx.id, sessions);
+      const latestLog = recentLogs[0];
+      const rec = evaluateDoubleProgression(
+        defaultEx,
+        recentLogs,
+        nextGym,
+        slot.repRange,
+      );
+
+      setActiveDraft((prev) => {
+        if (!prev) return null;
+        const nextSwapped = { ...prev.swappedFromMap };
+        delete nextSwapped[slotId];
+        const items = prev.items.map((item) => {
+          if (item.slot.id !== slotId) return item;
+          const newSets = buildPrefillSets(
+            defaultEx,
+            item.targetSets,
+            latestLog,
+            rec,
+            item.slot.repRange,
+            item.slot.timeTargetSec,
+          );
+          return {
+            ...item,
+            exercise: defaultEx,
+            prefillSets: newSets,
+            recommendation: rec,
+          };
+        });
+        return {
+          ...prev,
+          items,
+          swappedFromMap: nextSwapped,
+        };
+      });
+    },
+    [gym, ladders, saveGym, sessions],
+  );
+
+  const postponeDraftExercise = useCallback((slotId: string) => {
+    setActiveDraft((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        items: postponeSlotToEnd(prev.items, slotId),
+      };
+    });
+  }, []);
 
   const setDraftPain = useCallback(
     (slotId: string, joint: JointName | undefined) => {
@@ -602,7 +811,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const discardWorkout = useCallback(() => {
     setActiveDraft(null);
-  }, []);
+    stopRestTimer();
+    setRestDockOpen(false);
+  }, [stopRestTimer]);
 
   const computeDraftLevelUps = useCallback(
     (draft: ActiveWorkoutDraft): { ladderId: LadderId; newLevel: number }[] => {
@@ -708,6 +919,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     setActiveDraft(null);
+    stopRestTimer();
+    setRestDockOpen(false);
     return { session, levelUps };
   }, [
     activeDraft,
@@ -716,6 +929,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ladders,
     profile,
     saveProfile,
+    stopRestTimer,
   ]);
 
   const exportBackup = useCallback(() => exportBackupJson(), []);
@@ -755,6 +969,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     startVacation,
     endVacation,
     activeDraft,
+    restEndsAtMs: restTimer.endsAtMs,
+    restTotalSec: restTimer.totalSec,
+    restDockVisible,
+    startRestTimer,
+    adjustRestTimer,
+    stopRestTimer,
+    openRestDock,
+    closeRestDock,
     readinessScore,
     setReadinessScore,
     setLanguage,
@@ -769,7 +991,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     startWorkout,
     updateDraftSet,
     addDraftSet,
+    removeDraftSet,
     swapDraftExercise,
+    resetSlotPreference,
+    postponeDraftExercise,
     setDraftPain,
     setDraftFormQuality,
     discardWorkout,

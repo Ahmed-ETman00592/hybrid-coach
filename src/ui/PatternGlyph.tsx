@@ -56,7 +56,7 @@ export function PatternGlyph({
     );
   }
 
-  if (kind === 'push') {
+  if (kind === 'upper_a' || kind === 'upper_b') {
     return (
       <svg
         viewBox="0 0 24 24"
@@ -65,46 +65,9 @@ export function PatternGlyph({
         aria-hidden="true"
       >
         <path
-          d="M12 19V5M7 10l5-5 5 5"
+          d="M5 10l7-5 7 5M7 15h10M9 19h6"
           stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <line
-          x1="5"
-          y1="19"
-          x2="19"
-          y2="19"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-
-  if (kind === 'pull') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        className={className}
-        aria-hidden="true"
-      >
-        <line
-          x1="4"
-          y1="5"
-          x2="20"
-          y2="5"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-        <path
-          d="M12 7v12M7 14l5 5 5-5"
-          stroke="currentColor"
-          strokeWidth="1.5"
+          strokeWidth="1.6"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -112,7 +75,7 @@ export function PatternGlyph({
     );
   }
 
-  if (kind === 'legs') {
+  if (kind === 'lower_a' || kind === 'lower_b') {
     return (
       <svg
         viewBox="0 0 24 24"
@@ -123,7 +86,7 @@ export function PatternGlyph({
         <path
           d="M7 5v6l3 3v5M17 5v6l-3 3v5"
           stroke="currentColor"
-          strokeWidth="1.5"
+          strokeWidth="1.6"
           strokeLinecap="round"
           strokeLinejoin="round"
         />

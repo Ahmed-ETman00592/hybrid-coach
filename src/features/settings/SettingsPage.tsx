@@ -1,5 +1,7 @@
 import {
+  BookOpen,
   Check,
+  ChevronRight,
   Download,
   Eye,
   PlusSquare,
@@ -12,7 +14,9 @@ import {
 import type React from 'react';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../app/AppContext';
+import { EXERCISES } from '../../data/exercises';
 import { ALL_EQUIPMENT_OPTIONS } from '../../data/program';
 import { calculateNutritionTargets } from '../../domain/nutrition';
 import type {
@@ -25,6 +29,7 @@ import { EquipmentIcon } from '../../ui/EquipmentIcon';
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const lang = (i18n.language === 'en' ? 'en' : 'ar') as Language;
   const {
     isDemoMode,
@@ -125,6 +130,32 @@ export function SettingsPage() {
   return (
     <div className="space-y-5">
       <h1 className="text-[22px] font-semibold">{t('settings.title')}</h1>
+
+      {/* Exercise Library Shortcut */}
+      <button
+        type="button"
+        onClick={() => navigate('/library')}
+        className="w-full surface-card rounded-[16px] p-4 flex items-center justify-between gap-3 text-start hover:border-[var(--accent)] transition-colors duration-150"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-[10px] bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center shrink-0">
+            <BookOpen size={18} strokeWidth={1.75} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[14px] font-semibold">
+              {t('settings.libraryBtn', { count: EXERCISES.length })}
+            </div>
+            <div className="text-[12px] text-[var(--text-secondary)] truncate">
+              {t('settings.libraryHint')}
+            </div>
+          </div>
+        </div>
+        <ChevronRight
+          size={18}
+          strokeWidth={1.5}
+          className="text-[var(--text-muted)] icon-directional shrink-0"
+        />
+      </button>
 
       {/* Profile & Nutrition */}
       <section className="surface-card rounded-[16px] p-4 space-y-4">

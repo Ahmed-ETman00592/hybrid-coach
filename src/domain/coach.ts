@@ -1,3 +1,4 @@
+import { calculateEstimated1RM } from './nutrition';
 import type {
   BreakAnalysis,
   CoachRecommendation,
@@ -7,6 +8,8 @@ import type {
   EquipmentId,
   Exercise,
   ExerciseLog,
+  ExerciseProgressPoint,
+  ExerciseProgressSeries,
   GymProfile,
   LadderId,
   LadderState,
@@ -17,10 +20,45 @@ import type {
   WorkoutSession,
 } from './types';
 
-export function getNextDayType(current: DayType): DayType {
-  if (current === 'push') return 'pull';
-  if (current === 'pull') return 'legs';
-  return 'push';
+export function normalizeDayType(raw?: string): DayType {
+  if (
+    raw === 'upper_a' ||
+    raw === 'lower_a' ||
+    raw === 'upper_b' ||
+    raw === 'lower_b'
+  ) {
+    return raw;
+  }
+  if (raw === 'legs') return 'lower_a';
+  if (raw === 'pull') return 'upper_b';
+  return 'upper_a';
+}
+
+export function getNextDayType(current: DayType | string): DayType {
+  const norm = normalizeDayType(current);
+  if (norm === 'upper_a') return 'lower_a';
+  if (norm === 'lower_a') return 'upper_b';
+  if (norm === 'upper_b') return 'lower_b';
+  return 'upper_a';
+}
+
+export function computeRampUpSets(
+  workingWeightKg: number,
+  incrementKg: number,
+): { pct: number; weightKg: number; reps: number }[] {
+  if (!Number.isFinite(workingWeightKg) || workingWeightKg <= 0) return [];
+  return [
+    {
+      pct: 50,
+      weightKg: roundToStep(workingWeightKg * 0.5, incrementKg),
+      reps: 8,
+    },
+    {
+      pct: 75,
+      weightKg: roundToStep(workingWeightKg * 0.75, incrementKg),
+      reps: 4,
+    },
+  ];
 }
 
 export function isExerciseAvailable(
@@ -54,6 +92,14 @@ export function selectExerciseForSlot(
   exercises: Exercise[],
 ): Exercise {
   const byId = new Map(exercises.map((ex) => [ex.id, ex]));
+
+  const preferredId = gym.preferredSlotExercises?.[slot.id];
+  if (preferredId) {
+    const preferred = byId.get(preferredId);
+    if (preferred && isExerciseAvailable(preferred, gym.equipment)) {
+      return preferred;
+    }
+  }
 
   if (slot.ladderId) {
     const targetLevel = ladders[slot.ladderId] ?? 0;
@@ -109,13 +155,38 @@ export function getSwapAlternatives(
   currentExercise: Exercise,
   gym: GymProfile,
   exercises: Exercise[],
+  slotCandidateIds?: string[],
 ): Exercise[] {
+  const candidateSet = new Set(slotCandidateIds ?? []);
   return exercises.filter(
     (ex) =>
       ex.id !== currentExercise.id &&
-      ex.pattern === currentExercise.pattern &&
+      (ex.pattern === currentExercise.pattern || candidateSet.has(ex.id)) &&
       isExerciseAvailable(ex, gym.equipment),
   );
+}
+
+export function postponeSlotToEnd(
+  items: PlannedSlotExercise[],
+  slotId: string,
+): PlannedSlotExercise[] {
+  const idx = items.findIndex((item) => item.slot.id === slotId);
+  if (idx === -1 || idx === items.length - 1) return items;
+  return [...items.slice(0, idx), ...items.slice(idx + 1), items[idx]];
+}
+
+export function findNextUnfinishedIndex(
+  items: PlannedSlotExercise[],
+  fromIndex = 0,
+): number {
+  if (items.length === 0) return -1;
+  const start = ((fromIndex % items.length) + items.length) % items.length;
+  for (let offset = 0; offset < items.length; offset++) {
+    const idx = (start + offset) % items.length;
+    const hasPending = items[idx].prefillSets.some((s) => !s.completed);
+    if (hasPending) return idx;
+  }
+  return -1;
 }
 
 export function rehydrateExercise(
@@ -172,37 +243,9 @@ export function evaluateDoubleProgression(
     latestWeights.length > 0 ? Math.max(...latestWeights) : 0;
   const inc = getEquipmentIncrement(exercise, gym);
 
-  // Technique Quality Gate: never progress load on imperfect or shaky form
-  if (latest.formQuality === 'shaky') {
-    if (workingWeight > inc) {
-      const reduced = roundToStep(workingWeight * 0.9, inc);
-      return {
-        action: 'deload_for_form',
-        suggestedWeightKg: reduced,
-        deltaKg: Math.round((reduced - workingWeight) * 10) / 10,
-        reasonKey: 'coach.reason.formShaky',
-      };
-    }
-    return {
-      action: 'hold_for_form',
-      suggestedWeightKg: workingWeight > 0 ? workingWeight : undefined,
-      reasonKey: 'coach.reason.formOkay',
-    };
-  }
-
-  if (latest.formQuality === 'okay') {
-    return {
-      action: 'hold_for_form',
-      suggestedWeightKg: workingWeight > 0 ? workingWeight : undefined,
-      reasonKey: 'coach.reason.formOkay',
-    };
-  }
-
   const [minRep, maxRep] = slotRepRange ?? exercise.repRange ?? [8, 12];
 
-  const allHitTopReps = completedSets.every(
-    (s) => (s.reps ?? 0) >= maxRep && s.rpe <= 8,
-  );
+  const allHitTopReps = completedSets.every((s) => (s.reps ?? 0) >= maxRep);
 
   if (allHitTopReps && workingWeight > 0) {
     return {
@@ -342,7 +385,7 @@ export function applyReadinessAdjustment(
   };
 }
 
-function getRecentExerciseLogs(
+export function getRecentExerciseLogs(
   exerciseId: string,
   sessions: WorkoutSession[],
 ): ExerciseLog[] {
@@ -395,7 +438,7 @@ export function buildPrefillSets(
 }
 
 export function generateWorkoutPlan(params: {
-  dayType: DayType;
+  dayType: DayType | string;
   slots: ProgramSlot[];
   gym: GymProfile;
   ladders: LadderState;
@@ -404,7 +447,8 @@ export function generateWorkoutPlan(params: {
   readinessScore?: number;
   breakAnalysis?: BreakAnalysis;
 }): PlannedSlotExercise[] {
-  const daySlots = params.slots.filter((s) => s.dayType === params.dayType);
+  const normalizedDay = normalizeDayType(params.dayType);
+  const daySlots = params.slots.filter((s) => s.dayType === normalizedDay);
 
   return daySlots.map((slot) => {
     const exercise = selectExerciseForSlot(
@@ -722,4 +766,74 @@ export function computeSessionVolumeKg(
     }
   }
   return Math.round(total);
+}
+
+export function computeExerciseProgress(
+  sessions: WorkoutSession[],
+  exercises: Exercise[],
+): ExerciseProgressSeries[] {
+  const catalogById = new Map(exercises.map((ex) => [ex.id, ex]));
+  const chronological = [...sessions].sort((a, b) =>
+    a.completedAt.localeCompare(b.completedAt),
+  );
+  const pointsByExercise = new Map<string, ExerciseProgressPoint[]>();
+
+  for (const session of chronological) {
+    for (const exLog of session.exercises) {
+      const doneSets = exLog.sets.filter((s) => s.completed);
+      if (doneSets.length === 0) continue;
+
+      let topWeightKg = 0;
+      let bestReps = 0;
+      let best1RM = 0;
+
+      for (const s of doneSets) {
+        const w =
+          exLog.trackingType === 'weight_reps'
+            ? (s.weightKg ?? 0)
+            : exLog.trackingType === 'assisted_or_weighted'
+              ? (s.addedOrAssistedKg ?? 0)
+              : 0;
+        const reps = s.reps ?? s.seconds ?? 0;
+        if (w > topWeightKg || (w === topWeightKg && reps > bestReps)) {
+          topWeightKg = w;
+          bestReps = reps;
+        }
+        if (exLog.trackingType === 'weight_reps' && w > 0 && (s.reps ?? 0) > 0) {
+          const est = calculateEstimated1RM(w, s.reps ?? 0);
+          if (est > best1RM) best1RM = est;
+        }
+      }
+
+      const list = pointsByExercise.get(exLog.exerciseId) ?? [];
+      list.push({
+        dateIso: session.dateIso,
+        topWeightKg,
+        bestReps,
+        est1RM: best1RM,
+      });
+      pointsByExercise.set(exLog.exerciseId, list);
+    }
+  }
+
+  const series: ExerciseProgressSeries[] = [];
+  for (const [exerciseId, points] of pointsByExercise.entries()) {
+    const exercise = catalogById.get(exerciseId);
+    if (!exercise || points.length === 0) continue;
+    const latest = points[points.length - 1];
+    const prev = points.length >= 2 ? points[points.length - 2] : undefined;
+    const deltaKg = prev
+      ? Math.round((latest.topWeightKg - prev.topWeightKg) * 10) / 10
+      : 0;
+    series.push({
+      exercise,
+      latestWeightKg: latest.topWeightKg,
+      latestReps: latest.bestReps,
+      deltaKg,
+      est1RM: latest.est1RM,
+      points,
+    });
+  }
+
+  return series.sort((a, b) => b.points.length - a.points.length);
 }

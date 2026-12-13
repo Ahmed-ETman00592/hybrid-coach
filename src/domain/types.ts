@@ -6,13 +6,16 @@ export type Goal = 'recomp' | 'lean_cut' | 'lean_bulk';
 
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active';
 
-export type DayType = 'push' | 'pull' | 'legs';
+export type ExerciseGroup = 'push' | 'pull' | 'legs' | 'core';
+
+export type DayType = 'upper_a' | 'lower_a' | 'upper_b' | 'lower_b';
 
 export type ExerciseBlock = 'primary' | 'skill' | 'accessory' | 'core';
 
 export type MovementPattern =
   | 'horizontal_push'
   | 'vertical_push'
+  | 'chest_fly'
   | 'dip_pattern'
   | 'lateral_shoulder'
   | 'triceps_iso'
@@ -20,11 +23,17 @@ export type MovementPattern =
   | 'horizontal_pull'
   | 'rear_delt'
   | 'biceps_iso'
+  | 'forearm_iso'
+  | 'traps_iso'
+  | 'posterior_chain'
   | 'squat_pattern'
   | 'hinge_pattern'
+  | 'quad_iso'
   | 'single_leg'
   | 'hamstring_iso'
+  | 'hip_iso'
   | 'calf_iso'
+  | 'core_general'
   | 'core_stability'
   | 'core_flexion'
   | 'core_antirotation';
@@ -86,7 +95,8 @@ export interface LocalizedList {
 export interface Exercise {
   id: string;
   name: LocalizedText;
-  dayGroup: DayType | 'core';
+  machineHint?: LocalizedText;
+  dayGroup: ExerciseGroup;
   pattern: MovementPattern;
   equipment: EquipmentId[];
   trackingType: TrackingType;
@@ -98,13 +108,67 @@ export interface Exercise {
   restSeconds: number;
   primaryMuscles: LocalizedText;
   muscleRegions: MuscleRegion[];
-  images: [string, string];
+  gif: string;
+  thumb: string;
   tempo: LocalizedText;
   breathing: LocalizedText;
   cues: LocalizedList;
   mistakes: LocalizedList;
   jointStress: JointName[];
   videoSearchQuery: string;
+}
+
+export interface MobilityStretch {
+  id: string;
+  name: LocalizedText;
+  durationSec: number;
+  gif: string;
+  thumb: string;
+  cue: LocalizedText;
+}
+
+export interface WarmupDrill {
+  id: string;
+  name: LocalizedText;
+  prescription: LocalizedText;
+  durationSec: number;
+  gif: string;
+  thumb: string;
+  cue: LocalizedText;
+}
+
+export interface WarmupPlan {
+  raise: LocalizedText;
+  raiseDurationSec: number;
+  raiseGif: string;
+  raiseThumb: string;
+  drills: WarmupDrill[];
+  potentiateNote: LocalizedText;
+}
+
+export interface CardioFinisher {
+  title: LocalizedText;
+  durationMin: number;
+  cue: LocalizedText;
+  intensityTag: LocalizedText;
+  gif: string;
+  thumb: string;
+}
+
+export interface ExerciseProgressPoint {
+  dateIso: string;
+  topWeightKg: number;
+  bestReps: number;
+  est1RM: number;
+}
+
+export interface ExerciseProgressSeries {
+  exercise: Exercise;
+  latestWeightKg: number;
+  latestReps: number;
+  deltaKg: number;
+  est1RM: number;
+  points: ExerciseProgressPoint[];
 }
 
 export interface ProgramSlot {
@@ -131,6 +195,7 @@ export interface GymProfile {
   id: string;
   equipment: EquipmentId[];
   increments: EquipmentIncrements;
+  preferredSlotExercises?: Record<string, string>;
   updatedAt: string;
 }
 

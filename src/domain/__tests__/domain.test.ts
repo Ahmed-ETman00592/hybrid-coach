@@ -1,20 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { EXERCISES } from '../../data/exercises';
 import {
+  DAY_CARDIO_FINISHER,
+  DAY_RAMP_WARMUP,
+  DAY_STRETCHES,
+} from '../../data/mobility';
+import {
   DEFAULT_GYM_PROFILE,
   DEFAULT_LADDERS,
-  PPL_SLOTS,
+  PROGRAM_SLOTS,
 } from '../../data/program';
 import {
   analyzeBreakStatus,
   applyReadinessAdjustment,
+  computeExerciseProgress,
+  computeRampUpSets,
   computeSessionVolumeKg,
-  estimateWorkoutDuration,
   evaluateDoubleProgression,
-  evaluateLadderProgression,
+  findNextUnfinishedIndex,
   generateWorkoutPlan,
   getNextDayType,
   getSwapAlternatives,
+  normalizeDayType,
+  postponeSlotToEnd,
   rehydrateExercise,
   selectExerciseForSlot,
 } from '../coach';
@@ -34,7 +42,6 @@ import type {
 
 describe('Nutrition & Math Engine', () => {
   it('calculates Mifflin-St Jeor BMR and TDEE accurately for male profile', () => {
-    // 10*75 + 6.25*178 - 5*22 + 5 = 750 + 1112.5 - 110 + 5 = 1757.5 -> 1758
     const bmr = calculateBmr({
       sex: 'male',
       weightKg: 75,
@@ -78,13 +85,13 @@ describe('Nutrition & Math Engine', () => {
     expect(recomp.targetCalories).toBeLessThan(bulk.targetCalories);
   });
 
-  it('computes 7-day rolling weight average ignoring missing days and out-of-window entries', () => {
+  it('computes 7-day rolling weight average ignoring out-of-window entries', () => {
     const logs: BodyWeightLog[] = [
-      { id: '1', dateIso: '2026-11-20', weightKg: 82.0 }, // outside 7d window
-      { id: '2', dateIso: '2026-11-29', weightKg: 76.2 }, // included (day -6)
-      { id: '3', dateIso: '2026-12-01', weightKg: 75.8 }, // included
-      { id: '4', dateIso: '2026-12-03', weightKg: 75.4 }, // included
-      { id: '5', dateIso: '2026-12-05', weightKg: 75.0 }, // included (asOf)
+      { id: '1', dateIso: '2026-11-20', weightKg: 82.0 },
+      { id: '2', dateIso: '2026-11-29', weightKg: 76.2 },
+      { id: '3', dateIso: '2026-12-01', weightKg: 75.8 },
+      { id: '4', dateIso: '2026-12-03', weightKg: 75.4 },
+      { id: '5', dateIso: '2026-12-05', weightKg: 75.0 },
     ];
 
     const result = calculateSevenDayAverage(logs, '2026-12-05');
@@ -99,266 +106,162 @@ describe('Nutrition & Math Engine', () => {
   });
 });
 
-describe('Coach Cycle & Equipment Filtering', () => {
-  it('rotates Push -> Pull -> Legs -> Push cleanly', () => {
-    expect(getNextDayType('push')).toBe('pull');
-    expect(getNextDayType('pull')).toBe('legs');
-    expect(getNextDayType('legs')).toBe('push');
+describe('4-Day Upper/Lower Cycle, Equipment Filtering & RAMP Helpers', () => {
+  it('rotates Upper A -> Lower A -> Upper B -> Lower B -> Upper A and normalizes legacy PPL', () => {
+    expect(getNextDayType('upper_a')).toBe('lower_a');
+    expect(getNextDayType('lower_a')).toBe('upper_b');
+    expect(getNextDayType('upper_b')).toBe('lower_b');
+    expect(getNextDayType('lower_b')).toBe('upper_a');
+
+    expect(normalizeDayType('push')).toBe('upper_a');
+    expect(normalizeDayType('legs')).toBe('lower_a');
+    expect(normalizeDayType('pull')).toBe('upper_b');
+    expect(normalizeDayType(undefined)).toBe('upper_a');
   });
 
-  it('falls back to bodyweight alternatives when gym only has bodyweight', () => {
-    const bwOnlyGym: GymProfile = {
+  it('computes RAMP potentiation sets cleanly for Lift #1', () => {
+    expect(computeRampUpSets(40, 5)).toEqual([
+      { pct: 50, weightKg: 20, reps: 8 },
+      { pct: 75, weightKg: 30, reps: 4 },
+    ]);
+    expect(computeRampUpSets(0, 2.5)).toEqual([]);
+  });
+
+  it('generates science-based weekly volume across 4 Upper/Lower days on Ahmed gym machines', () => {
+    const ua = generateWorkoutPlan({
+      dayType: 'upper_a',
+      slots: PROGRAM_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [],
+    });
+    const la = generateWorkoutPlan({
+      dayType: 'lower_a',
+      slots: PROGRAM_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [],
+    });
+    const ub = generateWorkoutPlan({
+      dayType: 'upper_b',
+      slots: PROGRAM_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [],
+    });
+    const lb = generateWorkoutPlan({
+      dayType: 'lower_b',
+      slots: PROGRAM_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [],
+    });
+
+    expect(ua.length).toBe(8);
+    expect(la.length).toBe(7);
+    expect(ub.length).toBe(8);
+    expect(lb.length).toBe(7);
+
+    const sumSets = (plan: typeof ua) =>
+      plan.reduce((acc, item) => acc + item.targetSets, 0);
+    expect(sumSets(ua)).toBe(25);
+    expect(sumSets(la)).toBe(22);
+    expect(sumSets(ub)).toBe(24);
+    expect(sumSets(lb)).toBe(23);
+
+    expect(ua[0].exercise.id).toBe('chest_press_machine');
+    expect(la[0].exercise.id).toBe('leg_press');
+    expect(ub[0].exercise.id).toBe('hammer_incline_press');
+    expect(lb[0].exercise.id).toBe('dumbbell_rdl');
+  });
+
+  it('returns available same-pattern alternatives for Machine Busy swap and bodyweight fallback', () => {
+    const hammerIncline = EXERCISES.find((e) => e.id === 'hammer_incline_press')!;
+    const alts = getSwapAlternatives(
+      hammerIncline,
+      DEFAULT_GYM_PROFILE,
+      EXERCISES,
+    );
+    expect(alts.some((a) => a.id === 'chest_press_machine')).toBe(true);
+    expect(alts.some((a) => a.id === 'barbell_bench_press')).toBe(true);
+    expect(alts.some((a) => a.id === 'hammer_incline_press')).toBe(false);
+
+    const bwOnly: GymProfile = {
       ...DEFAULT_GYM_PROFILE,
       equipment: ['bodyweight'],
     };
-    const pushPrimary = PPL_SLOTS.find((s) => s.id === 'push_primary')!;
+    const lowerCore = PROGRAM_SLOTS.find((s) => s.id === 'la_core')!;
     const selected = selectExerciseForSlot(
-      pushPrimary,
-      bwOnlyGym,
+      lowerCore,
+      bwOnly,
       DEFAULT_LADDERS,
       EXERCISES,
     );
     expect(selected.equipment).toEqual(['bodyweight']);
   });
 
-  it('returns only available same-pattern alternatives on 1-tap swap', () => {
-    const chestMachine = EXERCISES.find((e) => e.id === 'chest_press_machine')!;
-    const alts = getSwapAlternatives(chestMachine, DEFAULT_GYM_PROFILE, EXERCISES);
-    expect(alts.length).toBeGreaterThan(0);
-    expect(alts.every((a) => a.pattern === 'horizontal_push')).toBe(true);
-    expect(alts.some((a) => a.id === 'chest_press_machine')).toBe(false);
-  });
-});
-
-describe('Double Progression & Ladder Engine', () => {
-  const latPulldown = EXERCISES.find((e) => e.id === 'lat_pulldown')!;
-
-  it('recommends increasing weight when all sets hit top rep at RPE <= 8', () => {
-    const log: ExerciseLog = {
-      slotId: 'pull_primary',
-      exerciseId: 'lat_pulldown',
-      trackingType: 'weight_reps',
-      sets: [
-        { setNumber: 1, weightKg: 40, reps: 12, rpe: 8, completed: true },
-        { setNumber: 2, weightKg: 40, reps: 12, rpe: 8, completed: true },
-        { setNumber: 3, weightKg: 40, reps: 12, rpe: 8, completed: true },
-      ],
+  it('respects preferredSlotExercises permanent swaps and falls back safely if equipment is unavailable', () => {
+    const chestSlot = PROGRAM_SLOTS.find((s) => s.id === 'ua_chest_1')!;
+    const gymWithPref: GymProfile = {
+      ...DEFAULT_GYM_PROFILE,
+      preferredSlotExercises: {
+        ua_chest_1: 'barbell_bench_press',
+      },
     };
-
-    const rec = evaluateDoubleProgression(latPulldown, [log], DEFAULT_GYM_PROFILE);
-    expect(rec.action).toBe('increase_weight');
-    expect(rec.deltaKg).toBe(2.5);
-    expect(rec.suggestedWeightKg).toBe(42.5);
-  });
-
-  it('holds weight when reps hit top end but RPE > 8', () => {
-    const log: ExerciseLog = {
-      slotId: 'pull_primary',
-      exerciseId: 'lat_pulldown',
-      trackingType: 'weight_reps',
-      sets: [
-        { setNumber: 1, weightKg: 40, reps: 12, rpe: 9, completed: true },
-        { setNumber: 2, weightKg: 40, reps: 12, rpe: 9, completed: true },
-        { setNumber: 3, weightKg: 40, reps: 12, rpe: 10, completed: true },
-      ],
-    };
-
-    const rec = evaluateDoubleProgression(latPulldown, [log], DEFAULT_GYM_PROFILE);
-    expect(rec.action).toBe('hold_and_add_rep');
-    expect(rec.suggestedWeightKg).toBe(40);
-  });
-
-  it('triggers deload after 2 consecutive sessions missing minimum reps', () => {
-    const failedSession: ExerciseLog = {
-      slotId: 'pull_primary',
-      exerciseId: 'lat_pulldown',
-      trackingType: 'weight_reps',
-      sets: [
-        { setNumber: 1, weightKg: 50, reps: 6, rpe: 9, completed: true },
-        { setNumber: 2, weightKg: 50, reps: 5, rpe: 9, completed: true },
-        { setNumber: 3, weightKg: 50, reps: 5, rpe: 10, completed: true },
-      ],
-    };
-
-    const rec = evaluateDoubleProgression(
-      latPulldown,
-      [failedSession, failedSession],
-      DEFAULT_GYM_PROFILE,
+    const picked = selectExerciseForSlot(
+      chestSlot,
+      gymWithPref,
+      DEFAULT_LADDERS,
+      EXERCISES,
     );
-    expect(rec.action).toBe('deload_weight');
-    expect(rec.suggestedWeightKg).toBe(45);
-  });
+    expect(picked.id).toBe('barbell_bench_press');
 
-  it('flags pain caution immediately over progression', () => {
-    const painLog: ExerciseLog = {
-      slotId: 'pull_primary',
-      exerciseId: 'lat_pulldown',
-      trackingType: 'weight_reps',
-      painJoint: 'shoulder',
-      sets: [
-        { setNumber: 1, weightKg: 40, reps: 12, rpe: 7, completed: true },
-      ],
-    };
-
-    const rec = evaluateDoubleProgression(latPulldown, [painLog], DEFAULT_GYM_PROFILE);
-    expect(rec.action).toBe('pain_caution');
-  });
-
-  it('graduates time-based and rep-based ladders properly and respects max level', () => {
-    const deadHang = EXERCISES.find((e) => e.id === 'dead_hang')!;
-    const hitTimeLog: ExerciseLog = {
-      slotId: 'pull_skill',
-      exerciseId: 'dead_hang',
-      trackingType: 'time',
-      sets: [
-        { setNumber: 1, seconds: 30, rpe: 7, completed: true },
-        { setNumber: 2, seconds: 32, rpe: 8, completed: true },
-        { setNumber: 3, seconds: 30, rpe: 8, completed: true },
-      ],
-    };
-
-    const levelUp = evaluateLadderProgression(deadHang, hitTimeLog, 4);
-    expect(levelUp.action).toBe('level_up');
-    expect(levelUp.nextLadderLevel).toBe(1);
-
-    const fullHollow = EXERCISES.find((e) => e.id === 'full_hollow_hold')!;
-    const maxLog: ExerciseLog = {
-      slotId: 'push_core_1',
-      exerciseId: 'full_hollow_hold',
-      trackingType: 'time',
-      sets: [
-        { setNumber: 1, seconds: 40, rpe: 7, completed: true },
-      ],
-    };
-    const atMax = evaluateLadderProgression(fullHollow, maxLog, 3);
-    expect(atMax.action).toBe('keep_building');
-  });
-
-  it('reduces sets and caps RPE when readiness score <= 2', () => {
-    expect(applyReadinessAdjustment(3, 2)).toEqual({ targetSets: 2, maxRpe: 7 });
-    expect(applyReadinessAdjustment(3, 4)).toEqual({ targetSets: 3, maxRpe: 9 });
-  });
-
-  it('generates full Push workout including core track and computes volume', () => {
-    const prevSession: WorkoutSession = {
-      id: 's1',
-      dateIso: '2026-12-03',
-      startedAt: '2026-12-03T18:00:00Z',
-      completedAt: '2026-12-03T19:00:00Z',
-      dayType: 'push',
-      totalVolumeKg: 900,
-      exercises: [
-        {
-          slotId: 'push_primary',
-          exerciseId: 'chest_press_machine',
-          trackingType: 'weight_reps',
-          sets: [
-            { setNumber: 1, weightKg: 15, reps: 12, rpe: 8, completed: true },
-            { setNumber: 2, weightKg: 15, reps: 12, rpe: 8, completed: true },
-            { setNumber: 3, weightKg: 15, reps: 12, rpe: 8, completed: true },
-          ],
-        },
-      ],
-    };
-
-    const plan = generateWorkoutPlan({
-      dayType: 'push',
-      slots: PPL_SLOTS,
-      gym: DEFAULT_GYM_PROFILE,
+    const planWithPref = generateWorkoutPlan({
+      dayType: 'upper_a',
+      slots: PROGRAM_SLOTS,
+      gym: gymWithPref,
       ladders: DEFAULT_LADDERS,
       exercises: EXERCISES,
-      sessions: [prevSession],
-      readinessScore: 4,
+      sessions: [],
     });
+    expect(planWithPref[0].exercise.id).toBe('barbell_bench_press');
 
-    expect(plan.length).toBe(7);
-    expect(plan.filter((p) => p.slot.block === 'core').length).toBe(2);
-    expect(plan[0].recommendation.action).toBe('increase_weight');
-    expect(plan[0].prefillSets[0].weightKg).toBe(20); // +5kg machine increment
-
-    const vol = computeSessionVolumeKg(prevSession.exercises, 75);
-    expect(vol).toBe(540);
-  });
-
-  it('rehydrates stale exercise objects missing v0.2 visual metadata', () => {
-    const stale = { id: 'chest_press_machine', name: { ar: 'old', en: 'old' } } as unknown as (typeof EXERCISES)[number];
-    const hydrated = rehydrateExercise(stale, EXERCISES);
-    expect(hydrated.images).toEqual([
-      './exercises/chest_press_machine/0.jpg',
-      './exercises/chest_press_machine/1.jpg',
-    ]);
-    expect(hydrated.muscleRegions.length).toBeGreaterThan(0);
-  });
-
-  it('blocks weight progression when form quality is okay and deloads 10% on shaky form', () => {
-    const okayLog: ExerciseLog = {
-      slotId: 'pull_primary',
-      exerciseId: 'lat_pulldown',
-      trackingType: 'weight_reps',
-      formQuality: 'okay',
-      sets: [
-        { setNumber: 1, weightKg: 40, reps: 12, rpe: 7, completed: true },
-        { setNumber: 2, weightKg: 40, reps: 12, rpe: 7, completed: true },
-        { setNumber: 3, weightKg: 40, reps: 12, rpe: 7, completed: true },
-      ],
+    const machinesOnlyPref: GymProfile = {
+      ...gymWithPref,
+      equipment: ['machines'],
     };
-
-    const okayRec = evaluateDoubleProgression(latPulldown, [okayLog], DEFAULT_GYM_PROFILE);
-    expect(okayRec.action).toBe('hold_for_form');
-    expect(okayRec.suggestedWeightKg).toBe(40);
-
-    const shakyLog: ExerciseLog = {
-      ...okayLog,
-      formQuality: 'shaky',
-    };
-    const shakyRec = evaluateDoubleProgression(latPulldown, [shakyLog], DEFAULT_GYM_PROFILE);
-    expect(shakyRec.action).toBe('deload_for_form');
-    expect(shakyRec.suggestedWeightKg).toBe(35); // 40 * 0.9 = 36 -> nearest 2.5 step = 35
+    const fallback = selectExerciseForSlot(
+      chestSlot,
+      machinesOnlyPref,
+      DEFAULT_LADDERS,
+      EXERCISES,
+    );
+    expect(fallback.id).toBe('chest_press_machine');
   });
 
-  it('blocks ladder level-up when form quality is okay or shaky', () => {
-    const deadHang = EXERCISES.find((e) => e.id === 'dead_hang')!;
-    const log: ExerciseLog = {
-      slotId: 'pull_skill',
-      exerciseId: 'dead_hang',
-      trackingType: 'time',
-      formQuality: 'okay',
-      sets: [
-        { setNumber: 1, seconds: 35, rpe: 7, completed: true },
-        { setNumber: 2, seconds: 35, rpe: 7, completed: true },
-      ],
-    };
-
-    const rec = evaluateLadderProgression(deadHang, log, 4);
-    expect(rec.action).toBe('hold_for_form');
-    expect(rec.nextLadderLevel).toBeUndefined();
-  });
-});
-
-describe('Duration Estimator & Break / Vacation Analysis', () => {
-  it('estimates longer ranges as gym crowd increases and shrinks remaining time as sets complete', () => {
+  it('postpones busy slot to end and finds next unfinished index cyclically', () => {
     const plan = generateWorkoutPlan({
-      dayType: 'push',
-      slots: PPL_SLOTS,
+      dayType: 'upper_a',
+      slots: PROGRAM_SLOTS,
       gym: DEFAULT_GYM_PROFILE,
       ladders: DEFAULT_LADDERS,
       exercises: EXERCISES,
       sessions: [],
-      readinessScore: 4,
     });
 
-    const quiet = estimateWorkoutDuration(plan, 'quiet');
-    const moderate = estimateWorkoutDuration(plan, 'moderate');
-    const busy = estimateWorkoutDuration(plan, 'busy');
+    const firstId = plan[0].slot.id;
+    const secondId = plan[1].slot.id;
+    const postponed = postponeSlotToEnd(plan, firstId);
 
-    expect(quiet.minMinutes).toBeGreaterThanOrEqual(30);
-    expect(moderate.maxMinutes).toBeGreaterThan(quiet.maxMinutes);
-    expect(busy.maxMinutes).toBeGreaterThan(moderate.maxMinutes);
-    expect(busy.isBusyTip).toBe(true);
+    expect(postponed[0].slot.id).toBe(secondId);
+    expect(postponed[postponed.length - 1].slot.id).toBe(firstId);
 
-    // Mark first 3 exercises completed
-    const partiallyDone = plan.map((item, idx) =>
-      idx < 3
+    const withDone = plan.map((item, idx) =>
+      idx < 2
         ? {
             ...item,
             prefillSets: item.prefillSets.map((s) => ({
@@ -368,112 +271,235 @@ describe('Duration Estimator & Break / Vacation Analysis', () => {
           }
         : item,
     );
-    const remaining = estimateWorkoutDuration(partiallyDone, 'moderate', {
-      includeWarmup: false,
-      onlyUncompleted: true,
-    });
-    expect(remaining.maxMinutes).toBeLessThan(moderate.minMinutes);
+    expect(findNextUnfinishedIndex(withDone, 0)).toBe(2);
+
+    const allDone = plan.map((item) => ({
+      ...item,
+      prefillSets: item.prefillSets.map((s) => ({ ...s, completed: true })),
+    }));
+    expect(findNextUnfinishedIndex(allDone, 0)).toBe(-1);
+  });
+});
+
+describe('Pure Weight + Reps Double Progression Engine', () => {
+  const latPulldown = EXERCISES.find((e) => e.id === 'lat_pulldown')!;
+
+  it('increases weight when all completed sets hit top rep regardless of RPE', () => {
+    const log: ExerciseLog = {
+      slotId: 'ua_back_1',
+      exerciseId: 'lat_pulldown',
+      trackingType: 'weight_reps',
+      sets: [
+        { setNumber: 1, weightKg: 40, reps: 10, rpe: 9, completed: true },
+        { setNumber: 2, weightKg: 40, reps: 10, rpe: 9, completed: true },
+        { setNumber: 3, weightKg: 40, reps: 10, rpe: 10, completed: true },
+      ],
+    };
+
+    const rec = evaluateDoubleProgression(
+      latPulldown,
+      [log],
+      DEFAULT_GYM_PROFILE,
+      [6, 10],
+    );
+    expect(rec.action).toBe('increase_weight');
+    expect(rec.deltaKg).toBe(2.5);
+    expect(rec.suggestedWeightKg).toBe(42.5);
   });
 
-  it('detects trained_today, rest_recommended, medium_ramp_in, long_reentry, and vacation cleanly', () => {
-    const mkSession = (dateIso: string): WorkoutSession => ({
-      id: dateIso,
-      dateIso,
-      startedAt: `${dateIso}T18:00:00Z`,
-      completedAt: `${dateIso}T19:00:00Z`,
-      dayType: 'push',
-      totalVolumeKg: 1000,
-      exercises: [],
-    });
+  it('holds weight and targets more reps when below top rep', () => {
+    const log: ExerciseLog = {
+      slotId: 'ua_back_1',
+      exerciseId: 'lat_pulldown',
+      trackingType: 'weight_reps',
+      sets: [
+        { setNumber: 1, weightKg: 40, reps: 10, rpe: 8, completed: true },
+        { setNumber: 2, weightKg: 40, reps: 8, rpe: 8, completed: true },
+        { setNumber: 3, weightKg: 40, reps: 7, rpe: 8, completed: true },
+      ],
+    };
 
-    expect(
-      analyzeBreakStatus([mkSession('2026-12-05')], '2026-12-05', 4).status,
-    ).toBe('trained_today');
-
-    expect(
-      analyzeBreakStatus(
-        [
-          mkSession('2026-12-04'),
-          mkSession('2026-12-03'),
-          mkSession('2026-12-02'),
-        ],
-        '2026-12-05',
-        4,
-      ).status,
-    ).toBe('rest_recommended');
-
-    const med = analyzeBreakStatus([mkSession('2026-11-26')], '2026-12-05', 4);
-    expect(med.status).toBe('medium_ramp_in');
-    expect(med.loadFactor).toBe(0.9);
-    expect(med.setReduction).toBe(1);
-    expect(med.maxRpeCap).toBe(7);
-
-    const long = analyzeBreakStatus([mkSession('2026-11-15')], '2026-12-05', 4);
-    expect(long.status).toBe('long_reentry');
-    expect(long.loadFactor).toBe(0.85);
-    expect(long.setReduction).toBe(1);
-
-    const vac = analyzeBreakStatus([], '2026-12-05', 4, {
-      active: true,
-      startedAtIso: '2026-12-03',
-      reason: 'exams',
-    });
-    expect(vac.status).toBe('on_vacation');
+    const rec = evaluateDoubleProgression(
+      latPulldown,
+      [log],
+      DEFAULT_GYM_PROFILE,
+      [6, 10],
+    );
+    expect(rec.action).toBe('hold_and_add_rep');
+    expect(rec.suggestedWeightKg).toBe(40);
   });
 
-  it('applies breakAnalysis loadFactor and setReduction in generateWorkoutPlan', () => {
-    const prevSession: WorkoutSession = {
-      id: 's_prev',
-      dateIso: '2026-11-25',
-      startedAt: '2026-11-25T18:00:00Z',
-      completedAt: '2026-11-25T19:00:00Z',
-      dayType: 'pull',
-      totalVolumeKg: 1200,
+  it('triggers deload after 2 consecutive sessions missing minimum reps', () => {
+    const failedSession: ExerciseLog = {
+      slotId: 'ua_back_1',
+      exerciseId: 'lat_pulldown',
+      trackingType: 'weight_reps',
+      sets: [
+        { setNumber: 1, weightKg: 50, reps: 4, rpe: 9, completed: true },
+        { setNumber: 2, weightKg: 50, reps: 4, rpe: 9, completed: true },
+        { setNumber: 3, weightKg: 50, reps: 4, rpe: 10, completed: true },
+      ],
+    };
+
+    const rec = evaluateDoubleProgression(
+      latPulldown,
+      [failedSession, failedSession],
+      DEFAULT_GYM_PROFILE,
+      [6, 10],
+    );
+    expect(rec.action).toBe('deload_weight');
+    expect(rec.suggestedWeightKg).toBe(45);
+  });
+
+  it('generates Upper B workout with machine progression and computes volume & exercise progress', () => {
+    const prevOlder: WorkoutSession = {
+      id: 's0',
+      dateIso: '2026-12-01',
+      startedAt: '2026-12-01T18:00:00Z',
+      completedAt: '2026-12-01T19:00:00Z',
+      dayType: 'upper_b',
+      totalVolumeKg: 1280,
       exercises: [
         {
-          slotId: 'pull_primary',
-          exerciseId: 'lat_pulldown',
+          slotId: 'ub_chest_1',
+          exerciseId: 'hammer_incline_press',
           trackingType: 'weight_reps',
-          formQuality: 'clean',
           sets: [
-            { setNumber: 1, weightKg: 40, reps: 10, rpe: 8, completed: true },
-            { setNumber: 2, weightKg: 40, reps: 10, rpe: 8, completed: true },
-            { setNumber: 3, weightKg: 40, reps: 10, rpe: 8, completed: true },
+            { setNumber: 1, weightKg: 40, reps: 8, rpe: 8, completed: true },
+            { setNumber: 2, weightKg: 40, reps: 8, rpe: 8, completed: true },
+            { setNumber: 3, weightKg: 40, reps: 8, rpe: 8, completed: true },
+            { setNumber: 4, weightKg: 40, reps: 8, rpe: 8, completed: true },
           ],
         },
       ],
     };
 
-    const brk = analyzeBreakStatus([prevSession], '2026-12-05', 4); // 10 days -> medium_ramp_in
+    const prevLatest: WorkoutSession = {
+      id: 's1',
+      dateIso: '2026-12-03',
+      startedAt: '2026-12-03T18:00:00Z',
+      completedAt: '2026-12-03T19:00:00Z',
+      dayType: 'upper_b',
+      totalVolumeKg: 1800,
+      exercises: [
+        {
+          slotId: 'ub_chest_1',
+          exerciseId: 'hammer_incline_press',
+          trackingType: 'weight_reps',
+          sets: [
+            { setNumber: 1, weightKg: 45, reps: 10, rpe: 8, completed: true },
+            { setNumber: 2, weightKg: 45, reps: 10, rpe: 8, completed: true },
+            { setNumber: 3, weightKg: 45, reps: 10, rpe: 8, completed: true },
+            { setNumber: 4, weightKg: 45, reps: 10, rpe: 8, completed: true },
+          ],
+        },
+      ],
+    };
+
     const plan = generateWorkoutPlan({
-      dayType: 'pull',
-      slots: PPL_SLOTS,
+      dayType: 'upper_b',
+      slots: PROGRAM_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [prevLatest, prevOlder],
+    });
+
+    expect(plan.length).toBe(8);
+    expect(plan[0].recommendation.action).toBe('increase_weight');
+    expect(plan[0].prefillSets[0].weightKg).toBe(50);
+
+    const vol = computeSessionVolumeKg(prevLatest.exercises, 75);
+    expect(vol).toBe(1800);
+
+    const progress = computeExerciseProgress([prevLatest, prevOlder], EXERCISES);
+    expect(progress.length).toBe(1);
+    expect(progress[0].latestWeightKg).toBe(45);
+    expect(progress[0].deltaKg).toBe(5);
+    expect(progress[0].points.length).toBe(2);
+  });
+
+  it('rehydrates stale exercise objects cleanly from new catalog', () => {
+    const stale = {
+      id: 'leg_press',
+      name: { ar: 'old', en: 'old' },
+    } as unknown as (typeof EXERCISES)[number];
+    const hydrated = rehydrateExercise(stale, EXERCISES);
+    expect(hydrated.gif).toBe('./exercises/leg_press/demo.gif');
+    expect(hydrated.thumb).toBe('./exercises/leg_press/thumb.webp');
+    expect(hydrated.muscleRegions.length).toBeGreaterThan(0);
+  });
+
+  it('applies breakAnalysis loadFactor and setReduction cleanly', () => {
+    const prevSession: WorkoutSession = {
+      id: 's_prev',
+      dateIso: '2026-11-25',
+      startedAt: '2026-11-25T18:00:00Z',
+      completedAt: '2026-11-25T19:00:00Z',
+      dayType: 'upper_a',
+      totalVolumeKg: 1200,
+      exercises: [
+        {
+          slotId: 'ua_chest_1',
+          exerciseId: 'chest_press_machine',
+          trackingType: 'weight_reps',
+          sets: [
+            { setNumber: 1, weightKg: 40, reps: 8, rpe: 8, completed: true },
+            { setNumber: 2, weightKg: 40, reps: 8, rpe: 8, completed: true },
+            { setNumber: 3, weightKg: 40, reps: 8, rpe: 8, completed: true },
+            { setNumber: 4, weightKg: 40, reps: 8, rpe: 8, completed: true },
+          ],
+        },
+      ],
+    };
+
+    const brk = analyzeBreakStatus([prevSession], '2026-12-05', 4);
+    const plan = generateWorkoutPlan({
+      dayType: 'upper_a',
+      slots: PROGRAM_SLOTS,
       gym: DEFAULT_GYM_PROFILE,
       ladders: DEFAULT_LADDERS,
       exercises: EXERCISES,
       sessions: [prevSession],
-      readinessScore: 4,
       breakAnalysis: brk,
     });
 
-    // 3 base sets - 1 setReduction = 2 sets; 40kg * 0.9 = 36 -> nearest 2.5 cable step = 35kg
-    expect(plan[0].targetSets).toBe(2);
-    expect(plan[0].maxRpe).toBe(7);
-    expect(plan[0].prefillSets[0].weightKg).toBe(35);
+    expect(plan[0].targetSets).toBe(3); // 4 base sets - 1 setReduction
+    expect(plan[0].prefillSets[0].weightKg).toBe(35); // 40 * 0.9 = 36 -> nearest 5kg step = 35
+    expect(applyReadinessAdjustment(3, 2).targetSets).toBe(2);
   });
 });
 
-describe('Exercise Catalog Metadata Integrity', () => {
-  it('ensures every exercise has complete visual, muscle, tempo, and breathing metadata', () => {
-    expect(EXERCISES.length).toBeGreaterThanOrEqual(40);
+describe('Exercise, RAMP Warm-Up, Cardio & Mobility Catalog Integrity', () => {
+  it('ensures every exercise, RAMP warmup, cardio finisher, and stretch is complete', () => {
+    expect(EXERCISES.length).toBe(56);
 
     for (const ex of EXERCISES) {
-      expect(ex.images.length).toBe(2);
+      expect(ex.gif).toMatch(/\.gif$/);
+      expect(ex.thumb).toMatch(/\.webp$/);
+      expect(ex.cues.ar.length).toBe(3);
+      expect(ex.cues.en.length).toBe(3);
       expect(ex.muscleRegions.length).toBeGreaterThanOrEqual(1);
-      expect(ex.tempo.ar.trim().length).toBeGreaterThan(3);
-      expect(ex.tempo.en.trim().length).toBeGreaterThan(3);
-      expect(ex.breathing.ar.trim().length).toBeGreaterThan(3);
-      expect(ex.breathing.en.trim().length).toBeGreaterThan(3);
+    }
+
+    for (const day of ['upper_a', 'lower_a', 'upper_b', 'lower_b'] as const) {
+      const warmup = DAY_RAMP_WARMUP[day];
+      const cardio = DAY_CARDIO_FINISHER[day];
+      expect(warmup.raiseGif).toMatch(/\.gif$/);
+      expect(warmup.raiseThumb).toMatch(/\.webp$/);
+      expect(warmup.drills.length).toBe(4);
+      for (const drill of warmup.drills) {
+        expect(drill.gif).toMatch(/\.gif$/);
+        expect(drill.thumb).toMatch(/\.webp$/);
+        expect(drill.prescription.ar.length).toBeGreaterThan(0);
+        expect(drill.prescription.en.length).toBeGreaterThan(0);
+        expect(drill.cue.ar.length).toBeGreaterThan(0);
+        expect(drill.cue.en.length).toBeGreaterThan(0);
+      }
+      expect(cardio.gif).toMatch(/\.gif$/);
+      expect(cardio.thumb).toMatch(/\.webp$/);
+      expect(cardio.durationMin).toBeGreaterThanOrEqual(5);
+      expect(DAY_STRETCHES[day].length).toBe(4);
     }
   });
 });

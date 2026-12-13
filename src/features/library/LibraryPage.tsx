@@ -1,19 +1,18 @@
-import { ExternalLink, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApp } from '../../app/AppContext';
-import { buildExerciseVideoUrl, EXERCISES } from '../../data/exercises';
+import { EXERCISES } from '../../data/exercises';
 import { ALL_EQUIPMENT_OPTIONS } from '../../data/program';
 import { isExerciseAvailable } from '../../domain/coach';
-import type { DayType, Exercise, Language } from '../../domain/types';
+import type { Exercise, ExerciseGroup, Language } from '../../domain/types';
 import { EquipmentIcon } from '../../ui/EquipmentIcon';
 import {
-  ExerciseMovementViewer,
+  ExerciseTechniquePanel,
   ExerciseThumb,
 } from '../../ui/ExerciseVisual';
-import { MuscleDiagram } from '../../ui/MuscleDiagram';
 
-type FilterTab = 'all' | DayType | 'core';
+type FilterTab = 'all' | ExerciseGroup;
 
 export function LibraryPage() {
   const { t, i18n } = useTranslation();
@@ -44,17 +43,19 @@ export function LibraryPage() {
         ex.name.ar.toLowerCase().includes(q) ||
         ex.name.en.toLowerCase().includes(q) ||
         ex.primaryMuscles.ar.toLowerCase().includes(q) ||
-        ex.primaryMuscles.en.toLowerCase().includes(q)
+        ex.primaryMuscles.en.toLowerCase().includes(q) ||
+        (ex.machineHint?.ar.toLowerCase().includes(q) ?? false) ||
+        (ex.machineHint?.en.toLowerCase().includes(q) ?? false)
       );
     });
   }, [filter, inMyGymOnly, gym.equipment, query]);
 
   const tabs: { id: FilterTab; label: string }[] = [
     { id: 'all', label: t('library.all') },
-    { id: 'push', label: t('days.push') },
-    { id: 'pull', label: t('days.pull') },
-    { id: 'legs', label: t('days.legs') },
-    { id: 'core', label: t('days.core') },
+    { id: 'push', label: t('groups.push') },
+    { id: 'pull', label: t('groups.pull') },
+    { id: 'legs', label: t('groups.legs') },
+    { id: 'core', label: t('groups.core') },
   ];
 
   return (
@@ -117,19 +118,12 @@ export function LibraryPage() {
             >
               <div className="flex items-center gap-3 min-w-0">
                 <ExerciseThumb exercise={ex} size="md" />
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[15px] font-medium text-[var(--text-primary)]">
-                      {ex.name[lang]}
-                    </span>
-                    {ex.ladderLevel !== undefined && (
-                      <span className="font-mono-num text-[11px] px-2 py-0.5 rounded-[6px] surface-raised text-[var(--accent)]">
-                        {t('library.levelTag', { level: ex.ladderLevel })}
-                      </span>
-                    )}
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-[15px] font-medium text-[var(--text-primary)] truncate">
+                    {ex.name[lang]}
                   </div>
                   <div className="text-[12px] text-[var(--text-secondary)] truncate">
-                    {ex.primaryMuscles[lang]}
+                    {ex.machineHint?.[lang] ?? ex.primaryMuscles[lang]}
                   </div>
                 </div>
               </div>
@@ -171,9 +165,6 @@ export function LibraryPage() {
               </button>
             </div>
 
-            <ExerciseMovementViewer exercise={selected} />
-            <MuscleDiagram regions={selected.muscleRegions} />
-
             <div className="flex flex-wrap gap-2">
               {selected.equipment.map((eq) => (
                 <span
@@ -186,37 +177,7 @@ export function LibraryPage() {
               ))}
             </div>
 
-            <div className="space-y-2">
-              <h3 className="text-[13px] font-medium text-[var(--positive)]">
-                {t('workout.infoCues')}
-              </h3>
-              <ul className="space-y-1.5 text-[14px] list-disc ps-5">
-                {selected.cues[lang].map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-[13px] font-medium text-[var(--negative)]">
-                {t('workout.infoMistakes')}
-              </h3>
-              <ul className="space-y-1.5 text-[14px] text-[var(--text-secondary)] list-disc ps-5">
-                {selected.mistakes[lang].map((m) => (
-                  <li key={m}>{m}</li>
-                ))}
-              </ul>
-            </div>
-
-            <a
-              href={buildExerciseVideoUrl(selected)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full h-10 rounded-[10px] surface-raised text-[var(--text-secondary)] font-medium text-[13px] flex items-center justify-center gap-2"
-            >
-              <span>{t('workout.watchVideo')}</span>
-              <ExternalLink size={15} strokeWidth={1.5} />
-            </a>
+            <ExerciseTechniquePanel exercise={selected} />
           </div>
         </div>
       )}
