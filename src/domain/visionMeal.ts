@@ -87,7 +87,7 @@ async function callGeminiVisionModel(
   base64Data: string,
 ): Promise<Response> {
   const controller = new AbortController();
-  const timerId = window.setTimeout(() => controller.abort(), 25_000);
+  const timerId = window.setTimeout(() => controller.abort(), 45_000);
   try {
     return await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -115,6 +115,56 @@ async function callGeminiVisionModel(
         }),
       },
     );
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('TIMEOUT');
+    }
+    throw new Error('NETWORK');
+  } finally {
+    window.clearTimeout(timerId);
+  }
+}
+
+const STATIC_FALLBACK_MODELS = [
+  'gemini-flash-latest',
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+];
+
+function modelRank(name: string): number {
+  const ver = Number(/gemini-(\d+(?:\.\d+)?)/.exec(name)?.[1] ?? 0);
+  let score = name.includes('latest') ? 1000 : ver * 10;
+  if (/preview|exp/.test(name)) score -= 5;
+  if (/lite/.test(name)) score -= 3;
+  return score;
+}
+
+async function discoverVisionModels(apiKey: string): Promise<string[]> {
+  const controller = new AbortController();
+  const timerId = window.setTimeout(() => controller.abort(), 10_000);
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(apiKey)}`,
+      { signal: controller.signal },
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: { name?: string; supportedGenerationMethods?: string[] }[];
+    };
+    return (data.models ?? [])
+      .filter(
+        (m) =>
+          m.supportedGenerationMethods?.includes('generateContent') &&
+          /gemini-.*flash/.test(m.name ?? '') &&
+          !/image|tts|audio|live|embed|robotics|computer|learnlm|thinking/.test(
+            m.name ?? '',
+          ),
+      )
+      .map((m) => (m.name ?? '').replace(/^models\//, ''))
+      .sort((a, b) => modelRank(b) - modelRank(a))
+      .slice(0, 4);
+  } catch {
+    return [];
   } finally {
     window.clearTimeout(timerId);
   }
@@ -154,35 +204,61 @@ export async function analyzeMealImageWithGemini(
 }
 Estimate realistic calories and macros based on visible portions, cooking oil, and Egyptian/Middle Eastern food norms when applicable.${noteLine}`;
 
-  let res = await callGeminiVisionModel(
-    'gemini-2.5-flash',
-    cleanKey,
-    prompt,
-    base64Data,
-  );
-  if (res.status === 404) {
-    res = await callGeminiVisionModel(
-      'gemini-2.0-flash',
-      cleanKey,
-      prompt,
-      base64Data,
-    );
-  }
-
-  if (!res.ok) {
-    if (res.status === 401 || res.status === 403) {
+  const discovered = await discoverVisionModels(cleanKey);
+  const models = Array.from(
+    new Set([...discovered, ...STATIC_FALLBACK_MODELS]),
+  ).slice(0, 6);
+  let res: Response | null = null;
+  let lastNetworkError: Error | null = null;
+  let lastStatus = 0;
+  let lastMessage = '';
+  for (const model of models) {
+    let attempt: Response;
+    try {
+      attempt = await callGeminiVisionModel(
+        model,
+        cleanKey,
+        prompt,
+        base64Data,
+      );
+      lastNetworkError = null;
+    } catch (err) {
+      lastNetworkError = err instanceof Error ? err : new Error('NETWORK');
+      continue;
+    }
+    if (attempt.ok) {
+      res = attempt;
+      break;
+    }
+    const errBody = await attempt.text().catch(() => '');
+    if (
+      attempt.status === 401 ||
+      attempt.status === 403 ||
+      errBody.includes('API_KEY_INVALID') ||
+      errBody.includes('API key not valid')
+    ) {
       throw new Error('INVALID_API_KEY');
     }
-    if (res.status === 400) {
-      const errBody = await res.text().catch(() => '');
-      if (
-        errBody.includes('API_KEY_INVALID') ||
-        errBody.includes('API key not valid')
-      ) {
-        throw new Error('INVALID_API_KEY');
-      }
+    lastStatus = attempt.status;
+    try {
+      lastMessage = String(
+        (JSON.parse(errBody) as { error?: { message?: string } }).error
+          ?.message ?? '',
+      );
+    } catch {
+      lastMessage = errBody;
     }
-    throw new Error(`API_ERROR_${res.status}`);
+  }
+  if (!res) {
+    if (lastStatus === 0) {
+      throw lastNetworkError ?? new Error('NETWORK');
+    }
+    if (lastStatus === 429) {
+      throw new Error('QUOTA');
+    }
+    throw new Error(
+      `API_ERROR_${lastStatus}: ${lastMessage.replace(/\s+/g, ' ').slice(0, 90)}`,
+    );
   }
 
   const data = (await res.json()) as {

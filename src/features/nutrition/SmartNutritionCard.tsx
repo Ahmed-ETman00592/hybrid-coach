@@ -269,10 +269,16 @@ export function SmartNutritionCard({
       setVisionPreviewUrl(res.previewDataUrl);
     } catch (err) {
       const code = err instanceof Error ? err.message : 'UNKNOWN';
+      const known: Record<string, string> = {
+        INVALID_API_KEY: 'nutrition.visionInvalidKey',
+        QUOTA: 'nutrition.visionQuota',
+        TIMEOUT: 'nutrition.visionTimeout',
+        NETWORK: 'nutrition.visionNetwork',
+        NO_FOOD_DETECTED: 'nutrition.visionNoFood',
+      };
+      const base = t(known[code] ?? 'nutrition.visionError');
       setVisionError(
-        code === 'INVALID_API_KEY'
-          ? t('nutrition.visionInvalidKey')
-          : t('nutrition.visionError'),
+        known[code] ? base : `${base} (${code.slice(0, 130)})`,
       );
     } finally {
       setVisionLoading(false);
