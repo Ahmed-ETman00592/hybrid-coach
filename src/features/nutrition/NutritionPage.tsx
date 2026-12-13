@@ -1,5 +1,5 @@
 import { Check, Droplets, Flame, Scale, TrendingDown, TrendingUp } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getTodayIso, useApp } from '../../app/AppContext';
 import type { BodyWeightLog } from '../../domain/types';
@@ -80,6 +80,12 @@ export function NutritionPage() {
     profile ? String(profile.weightKg) : '74',
   );
   const [weightSavedFlag, setWeightSavedFlag] = useState(false);
+
+  useEffect(() => {
+    if (profile) {
+      setWeightInput(String(profile.weightKg));
+    }
+  }, [profile?.id, profile?.weightKg]);
 
   const todayProtein = useMemo(
     () =>

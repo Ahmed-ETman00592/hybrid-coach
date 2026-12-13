@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type React from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../app/AppContext';
@@ -69,6 +69,25 @@ export function SettingsPage() {
   const [keySavedNotice, setKeySavedNotice] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [showIosModal, setShowIosModal] = useState(false);
+
+  useEffect(() => {
+    if (!profile) return;
+    setName(profile.name);
+    setAge(profile.age);
+    setHeightCm(profile.heightCm);
+    setWeightKg(profile.weightKg);
+    setGoal(profile.goal);
+    setActivityLevel(profile.activityLevel);
+  }, [
+    isDemoMode,
+    profile?.id,
+    profile?.name,
+    profile?.age,
+    profile?.heightCm,
+    profile?.weightKg,
+    profile?.goal,
+    profile?.activityLevel,
+  ]);
 
   const liveTargets = useMemo(() => {
     if (!profile) return null;
@@ -600,7 +619,7 @@ export function SettingsPage() {
 
       {showIosModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-md surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-3 pb-safe">
+          <div className="w-full sm:max-w-md surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-3 pb-safe-modal">
             <div className="flex items-center justify-between">
               <h3 className="text-[16px] font-semibold">
                 {t('onboarding.title3')}

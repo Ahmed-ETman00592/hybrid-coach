@@ -103,7 +103,7 @@ export function PostureResetModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-4 sm:p-5 space-y-4 max-h-[92vh] overflow-y-auto pb-safe">
+      <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-4 sm:p-5 space-y-4 max-h-[92dvh] overflow-y-auto pb-safe-modal">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Wind size={18} strokeWidth={1.75} className="text-[var(--accent)] shrink-0" />
@@ -198,7 +198,10 @@ export function PostureResetModal({
 
           <button
             type="button"
-            onClick={() => setRemainingSec(currentDrill.durationSec)}
+            onClick={() => {
+              setRemainingSec(currentDrill.durationSec);
+              setRunning(true);
+            }}
             className="h-11 rounded-[10px] surface-raised text-[13px] font-medium flex items-center justify-center gap-1.5"
           >
             <RotateCcw size={15} />

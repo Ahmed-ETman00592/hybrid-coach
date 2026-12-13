@@ -54,7 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         : t('app.phaseFoundation');
 
   return (
-    <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col md:flex-row">
+    <div className="min-h-dvh bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col md:flex-row">
       {/* Desktop sidebar */}
       <aside className="hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 md:start-0 bg-[var(--bg-deepest)] border-e hairline-border px-4 py-5 justify-between">
         <div>

@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type React from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApp } from '../../app/AppContext';
 import { EGYPTIAN_FOODS, type EgyptianFoodItem } from '../../data/egyptianFoods';
@@ -67,6 +67,7 @@ export function SmartNutritionCard({
   } = useApp();
 
   const [showStudio, setShowStudio] = useState(false);
+  const [showAllFoods, setShowAllFoods] = useState(false);
   const [mode, setMode] = useState<InputMode>('nlp');
   const [sentence, setSentence] = useState('');
   const [listening, setListening] = useState(false);
@@ -89,11 +90,20 @@ export function SmartNutritionCard({
   const [visionError, setVisionError] = useState<string | null>(null);
   const [visionPreviewUrl, setVisionPreviewUrl] = useState<string | null>(null);
   const [visionPortion, setVisionPortion] = useState<0.5 | 0.75 | 1 | 1.25>(1);
+  const [visionNote, setVisionNote] = useState('');
+  const [editingKey, setEditingKey] = useState(false);
   const [visionResult, setVisionResult] = useState<VisionMealAnalysis | null>(
     null,
   );
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const quickCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const visionAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      visionAbortRef.current?.abort();
+    };
+  }, []);
 
   const calTarget = nutritionTargets?.targetCalories ?? 2200;
   const proteinTarget = nutritionTargets?.proteinGrams ?? 140;
@@ -115,14 +125,31 @@ export function SmartNutritionCard({
 
   const catalogMatches = useMemo(() => {
     const q = normalizeArabicText(sentence);
-    if (!q || parsedResult.items.length > 0) return EGYPTIAN_FOODS.slice(0, 8);
-    return EGYPTIAN_FOODS.filter(
+    if (!q) {
+      return showAllFoods ? EGYPTIAN_FOODS : EGYPTIAN_FOODS.slice(0, 8);
+    }
+    const matches = EGYPTIAN_FOODS.filter(
       (f) =>
         normalizeArabicText(f.name.ar).includes(q) ||
         normalizeArabicText(f.name.en).includes(q) ||
         f.keywords.some((kw) => normalizeArabicText(kw).includes(q)),
-    ).slice(0, 8);
-  }, [sentence, parsedResult.items.length]);
+    );
+    if (matches.length > 0) return matches.slice(0, 12);
+    // Fallback: match any individual word from a multi-word meal sentence
+    const tokens = q.split(' ').filter((w) => w.length >= 2);
+    if (tokens.length > 1) {
+      const tokenMatches = EGYPTIAN_FOODS.filter((f) =>
+        tokens.some(
+          (tok) =>
+            normalizeArabicText(f.name.ar).includes(tok) ||
+            normalizeArabicText(f.name.en).includes(tok) ||
+            f.keywords.some((kw) => normalizeArabicText(kw).includes(tok)),
+        ),
+      );
+      if (tokenMatches.length > 0) return tokenMatches.slice(0, 12);
+    }
+    return EGYPTIAN_FOODS.slice(0, 8);
+  }, [sentence, showAllFoods]);
 
   const visualPreview = useMemo(
     () =>
@@ -245,30 +272,58 @@ export function SmartNutritionCard({
   };
 
   const handleSaveApiKey = () => {
-    setStoredGeminiKey(keyDraft);
-    setGeminiKey(keyDraft.trim());
+    const trimmed = keyDraft.trim();
+    setStoredGeminiKey(trimmed);
+    setGeminiKey(trimmed);
+    setEditingKey(false);
     setVisionError(null);
+  };
+
+  const handleCancelVision = () => {
+    visionAbortRef.current?.abort();
+    visionAbortRef.current = null;
+    setVisionLoading(false);
+  };
+
+  const handleCloseStudio = () => {
+    handleCancelVision();
+    setShowStudio(false);
   };
 
   const handlePhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    visionAbortRef.current?.abort();
+    const controller = new AbortController();
+    visionAbortRef.current = controller;
+
     setMode('camera');
     setShowStudio(true);
     setVisionError(null);
     setVisionResult(null);
+    setVisionPreviewUrl(null);
     setVisionPortion(1);
     setVisionLoading(true);
     try {
-      const preview = await fileToResizedImage(file).catch(() => null);
-      if (preview?.dataUrl) {
-        setVisionPreviewUrl(preview.dataUrl);
-      }
-      const res = await analyzeMealImageWithGemini(file, geminiKey, lang);
+      const resized = await fileToResizedImage(file);
+      if (controller.signal.aborted) return;
+      setVisionPreviewUrl(resized.dataUrl);
+      const res = await analyzeMealImageWithGemini(
+        resized,
+        geminiKey,
+        lang,
+        visionNote,
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
       setVisionResult(res);
       setVisionPreviewUrl(res.previewDataUrl);
     } catch (err) {
+      if (controller.signal.aborted) return;
       const code = err instanceof Error ? err.message : 'UNKNOWN';
+      if (code === 'ABORTED') return;
       const known: Record<string, string> = {
         INVALID_API_KEY: 'nutrition.visionInvalidKey',
         QUOTA: 'nutrition.visionQuota',
@@ -281,8 +336,10 @@ export function SmartNutritionCard({
         known[code] ? base : `${base} (${code.slice(0, 130)})`,
       );
     } finally {
-      setVisionLoading(false);
-      e.target.value = '';
+      if (visionAbortRef.current === controller) {
+        visionAbortRef.current = null;
+        setVisionLoading(false);
+      }
     }
   };
 
@@ -328,6 +385,7 @@ export function SmartNutritionCard({
     );
     setVisionResult(null);
     setVisionPreviewUrl(null);
+    setVisionNote('');
     setShowStudio(false);
   };
 
@@ -650,14 +708,14 @@ export function SmartNutritionCard({
       {/* Full Nutrition Studio Modal (Catalog + Visual 3-Tap + AI Camera) */}
       {showStudio && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-4 sm:p-5 space-y-4 max-h-[90vh] overflow-y-auto pb-safe">
+          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-4 sm:p-5 space-y-4 max-h-[90dvh] overflow-y-auto pb-safe-modal">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[17px] font-semibold">
                 {t('nutrition.studioTitle')}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowStudio(false)}
+                onClick={handleCloseStudio}
                 className="h-9 w-9 rounded-[8px] surface-raised flex items-center justify-center"
               >
                 <X size={18} strokeWidth={1.5} />
@@ -743,8 +801,19 @@ export function SmartNutritionCard({
                 )}
 
                 <div className="space-y-1.5">
-                  <div className="text-[12px] text-[var(--text-muted)]">
-                    {t('nutrition.quickFoodsTitle')}
+                  <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
+                    <span>{t('nutrition.quickFoodsTitle')}</span>
+                    {!normalizeArabicText(sentence) && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllFoods((v) => !v)}
+                        className="text-[11px] font-medium text-[var(--accent)] hover:underline shrink-0"
+                      >
+                        {showAllFoods
+                          ? t('scada.showLess')
+                          : t('scada.showAll', { count: EGYPTIAN_FOODS.length })}
+                      </button>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 gap-1.5 max-h-60 overflow-y-auto">
                     {catalogMatches.map((food) => (
@@ -869,11 +938,22 @@ export function SmartNutritionCard({
             {/* MODE 3: AI Plate Camera + Portion + Remaining Calculator */}
             {mode === 'camera' && (
               <div className="space-y-3">
-                {!geminiKey ? (
+                {!geminiKey || editingKey ? (
                   <div className="rounded-[12px] bg-[var(--bg-deepest)] border hairline-border p-3.5 space-y-3">
-                    <div className="flex items-center gap-2 text-[14px] font-semibold">
-                      <KeyRound size={16} className="text-[var(--accent)] shrink-0" />
-                      <span>{t('nutrition.visionKeyTitle')}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[14px] font-semibold">
+                        <KeyRound size={16} className="text-[var(--accent)] shrink-0" />
+                        <span>{t('nutrition.visionKeyTitle')}</span>
+                      </div>
+                      {geminiKey && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingKey(false)}
+                          className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          {t('workout.cancel')}
+                        </button>
+                      )}
                     </div>
                     <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
                       {t('nutrition.visionKeyDesc')}
@@ -911,36 +991,67 @@ export function SmartNutritionCard({
                       ref={photoInputRef}
                       type="file"
                       accept="image/*"
-                      capture="environment"
                       onChange={(e) => void handlePhotoSelected(e)}
                       className="hidden"
                     />
 
                     {!visionResult && (
-                      <button
-                        type="button"
-                        disabled={visionLoading}
-                        onClick={() => photoInputRef.current?.click()}
-                        className="w-full h-12 rounded-[10px] btn-accent text-[14px] font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
-                      >
-                        <Camera size={18} strokeWidth={1.75} />
-                        <span>
-                          {visionLoading
-                            ? t('nutrition.visionAnalyzing')
-                            : t('nutrition.visionPickPhoto')}
-                        </span>
-                      </button>
+                      <>
+                        <input
+                          type="text"
+                          value={visionNote}
+                          onChange={(e) => setVisionNote(e.target.value)}
+                          placeholder={t('nutrition.visionNotePlaceholder')}
+                          className="w-full h-9 px-3 rounded-[8px] bg-[var(--bg-deepest)] border hairline-border text-[16px] sm:text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+                        />
+                        <button
+                          type="button"
+                          disabled={visionLoading}
+                          onClick={() => photoInputRef.current?.click()}
+                          className="w-full h-12 rounded-[10px] btn-accent text-[14px] font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+                        >
+                          <Camera size={18} strokeWidth={1.75} />
+                          <span>
+                            {visionLoading
+                              ? t('nutrition.visionAnalyzing')
+                              : t('nutrition.visionPickPhoto')}
+                          </span>
+                        </button>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setKeyDraft(geminiKey);
+                              setEditingKey(true);
+                            }}
+                            className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent)]"
+                          >
+                            {t('nutrition.visionChangeKey')}
+                          </button>
+                        </div>
+                      </>
                     )}
 
-                    {visionPreviewUrl && visionLoading && (
-                      <div className="rounded-[12px] overflow-hidden border hairline-border bg-[var(--bg-deepest)] p-2 space-y-2">
-                        <img
-                          src={visionPreviewUrl}
-                          alt={t('nutrition.visionAnalyzing')}
-                          className="w-full max-h-48 object-cover rounded-[8px] opacity-75"
-                        />
-                        <div className="text-center text-[12px] text-[var(--accent)]">
-                          {t('nutrition.visionAnalyzing')}
+                    {visionLoading && (
+                      <div className="rounded-[12px] overflow-hidden border hairline-border bg-[var(--bg-deepest)] p-2.5 space-y-2">
+                        {visionPreviewUrl && (
+                          <img
+                            src={visionPreviewUrl}
+                            alt={t('nutrition.visionAnalyzing')}
+                            className="w-full max-h-48 object-cover rounded-[8px] opacity-75"
+                          />
+                        )}
+                        <div className="flex items-center justify-between gap-2 px-1">
+                          <span className="text-[12px] text-[var(--accent)]">
+                            {t('nutrition.visionAnalyzing')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleCancelVision}
+                            className="h-7 px-2.5 rounded-[7px] surface-raised text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--negative)]"
+                          >
+                            {t('nutrition.visionCancel')}
+                          </button>
                         </div>
                       </div>
                     )}

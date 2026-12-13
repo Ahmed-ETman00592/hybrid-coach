@@ -114,7 +114,7 @@ export function OnboardingFlow() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)] px-4 py-6 pb-safe">
+    <div className="min-h-dvh bg-[var(--bg-page)] text-[var(--text-primary)] px-4 py-6 pb-safe-modal">
       <div className="max-w-xl mx-auto">
         {/* Top bar */}
         <div className="flex items-center justify-between mb-6">

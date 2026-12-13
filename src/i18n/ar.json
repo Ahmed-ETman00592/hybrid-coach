@@ -251,6 +251,8 @@
     "summaryTitle": "ملخص التمرينة",
     "summaryVolume": "إجمالي الحجم",
     "summarySets": "المجموعات المكتملة",
+    "summaryLevelUps": "ترقية مستوى جديد",
+    "levelBadge": "مستوى {{level}}",
     "summaryConfirm": "حفظ التمرينة",
     "noCompletedWarning": "علّم على مجموعة واحدة على الأقل قبل الحفظ.",
     "confirmDiscard": "هل أنت متأكد من إلغاء التمرينة الحالية؟"
@@ -329,6 +331,9 @@
     "visionKeyDesc": "حط مفتاح Gemini المجاني من Google AI Studio — بيتحفظ محلياً على جهازك فقط وما بيترفعش بره أبداً.",
     "visionPickPhoto": "صوّر طبقك أو اختار صورة",
     "visionAnalyzing": "جاري تحليل الطبق...",
+    "visionCancel": "إلغاء التحليل",
+    "visionChangeKey": "تغيير المفتاح",
+    "visionNotePlaceholder": "ملاحظة اختيارية للطبق (مثلاً: بدون زيت، مقلي، 200 جم)",
     "visionInvalidKey": "مفتاح Gemini غير صحيح — تأكد منه في الإعدادات.",
     "visionError": "تعذّر تحليل الصورة؛ جرّب تاني أو استخدم التقدير بالعين.",
     "visionQuota": "خلصت الحصة المجانية لمفتاح Gemini دلوقتي (طلبات كتير). استنى دقيقة وجرّب تاني، أو استخدم التقدير بالعين.",

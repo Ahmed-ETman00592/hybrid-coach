@@ -42,6 +42,12 @@ import {
   computeMetabolicCalibration,
   suggestGapCloserMeals,
 } from '../nutrition';
+import {
+  analyzeMealImageWithGemini,
+  buildVisionRequestBody,
+  clearVisionModelCache,
+  parseVisionResponseJson,
+} from '../visionMeal';
 import type {
   BodyWeightLog,
   ExerciseLog,
@@ -707,5 +713,120 @@ describe('Smart Egyptian Nutrition NLP, Calibration & 72h Muscle Recovery', () =
       weightKg: 45,
     });
     expect(step2.map((s) => s.weightKg)).toEqual([40, 45, 45, 50]);
+  });
+});
+
+describe('Gemini Vision Meal Pipeline (Latency, Config & Fallbacks)', () => {
+  it('builds fast non-thinking payloads for 2.5/3 flash and plain payload for 2.0/fallback', () => {
+    const body25 = buildVisionRequestBody('gemini-2.5-flash', 'prompt', 'abc', true) as {
+      generationConfig: Record<string, unknown>;
+    };
+    expect(body25.generationConfig.mediaResolution).toBe('MEDIA_RESOLUTION_MEDIUM');
+    expect(body25.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(body25.generationConfig.maxOutputTokens).toBe(700);
+
+    const body3 = buildVisionRequestBody('gemini-3-flash-preview', 'prompt', 'abc', true) as {
+      generationConfig: Record<string, unknown>;
+    };
+    expect(body3.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'minimal' });
+
+    const body20 = buildVisionRequestBody('gemini-2.0-flash', 'prompt', 'abc', true) as {
+      generationConfig: Record<string, unknown>;
+    };
+    expect(body20.generationConfig.thinkingConfig).toBeUndefined();
+
+    const bodyPlain = buildVisionRequestBody('gemini-2.5-flash', 'prompt', 'abc', false) as {
+      generationConfig: Record<string, unknown>;
+    };
+    expect(bodyPlain.generationConfig.thinkingConfig).toBeUndefined();
+    expect(bodyPlain.generationConfig.mediaResolution).toBeUndefined();
+  });
+
+  it('parses fenced or surrounding-text JSON safely and rejects empty items', () => {
+    const res = parseVisionResponseJson(
+      'Here is JSON:\n```json\n{"mealTitle":"كشري","items":[{"name":"كشري","portion":"طبق","calories":620,"proteinG":18,"carbsG":105,"fatG":14}],"tip":"خلي بالك من الصلصة"}\n```',
+      'data:image/jpeg;base64,abc',
+    );
+    expect(res.mealTitle).toBe('كشري');
+    expect(res.totalCalories).toBe(620);
+    expect(res.totalProteinG).toBe(18);
+    expect(() => parseVisionResponseJson('{"items":[]}', 'data:x')).toThrow(
+      'NO_FOOD_DETECTED',
+    );
+  });
+
+  it('skips upfront /models roundtrip on happy path, caches model, and falls back on 400/404', async () => {
+    clearVisionModelCache();
+    const origFetch = globalThis.fetch;
+    const calls: string[] = [];
+    const sampleJson = JSON.stringify({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  mealTitle: 'Grilled Chicken',
+                  items: [
+                    { name: 'Chicken', portion: '150g', calories: 250, proteinG: 42, carbsG: 0, fatG: 8 },
+                  ],
+                  tip: 'Great protein',
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    try {
+      // 1) Happy path: direct generateContent without GET /models
+      globalThis.fetch = (async (url: string | URL | Request) => {
+        calls.push(String(url));
+        return new Response(sampleJson, { status: 200 });
+      }) as typeof fetch;
+
+      const resized = {
+        base64: 'AAAA',
+        dataUrl: 'data:image/jpeg;base64,AAAA',
+        mimeType: 'image/jpeg',
+      };
+      const out1 = await analyzeMealImageWithGemini(resized, 'test-key-1', 'en');
+      expect(out1.totalCalories).toBe(250);
+      expect(calls.length).toBe(1);
+      expect(calls[0]).toContain('gemini-2.5-flash:generateContent');
+
+      // 2) 400 Unknown thinkingConfig retries same model cleanly without speed flags
+      clearVisionModelCache();
+      const calls400: string[] = [];
+      let count400 = 0;
+      globalThis.fetch = (async (url: string | URL | Request) => {
+        calls400.push(String(url));
+        count400++;
+        if (count400 === 1) {
+          return new Response(
+            JSON.stringify({ error: { message: 'Unknown name "thinkingConfig"' } }),
+            { status: 400 },
+          );
+        }
+        return new Response(sampleJson, { status: 200 });
+      }) as typeof fetch;
+
+      const out2 = await analyzeMealImageWithGemini(resized, 'test-key-2', 'en');
+      expect(out2.totalCalories).toBe(250);
+      expect(calls400.length).toBe(2);
+
+      // 3) Pre-aborted signal throws ABORTED immediately with 0 network calls
+      const ac = new AbortController();
+      ac.abort();
+      await expect(
+        analyzeMealImageWithGemini(resized, 'test-key-1', 'en', undefined, {
+          signal: ac.signal,
+        }),
+      ).rejects.toThrow('ABORTED');
+    } finally {
+      globalThis.fetch = origFetch;
+      clearVisionModelCache();
+    }
   });
 });

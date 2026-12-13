@@ -43,7 +43,7 @@ function RootRouter() {
 
   if (!ready) {
     return (
-      <div className="min-h-screen bg-[var(--bg-page)] flex items-center justify-center text-[var(--text-muted)] text-[14px]">
+      <div className="min-h-dvh bg-[var(--bg-page)] flex items-center justify-center text-[var(--text-muted)] text-[14px]">
         Hybrid Coach
       </div>
     );

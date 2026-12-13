@@ -168,21 +168,22 @@ export function TodayPage() {
     [],
   );
 
-  const todayPlan = useMemo(
-    () =>
-      generateWorkoutPlan({
-        dayType: currentDay,
-        slots: PPL_SLOTS,
-        gym,
-        ladders,
-        exercises: EXERCISES,
-        sessions,
-        readinessScore: 4,
-        breakAnalysis,
-        phase: activePhase,
-      }),
-    [currentDay, gym, ladders, sessions, breakAnalysis, activePhase],
-  );
+  const todayPlan = useMemo(() => {
+    if (activeDraft && activeDraft.dayType === currentDay) {
+      return activeDraft.items;
+    }
+    return generateWorkoutPlan({
+      dayType: currentDay,
+      slots: PPL_SLOTS,
+      gym,
+      ladders,
+      exercises: EXERCISES,
+      sessions,
+      readinessScore: 4,
+      breakAnalysis,
+      phase: activePhase,
+    });
+  }, [activeDraft, currentDay, gym, ladders, sessions, breakAnalysis, activePhase]);
 
   const recoverySummary = useMemo(
     () => computeMuscleRecoveryAndBalance(sessions, EXERCISES),
@@ -413,7 +414,11 @@ export function TodayPage() {
           className="scada-panel rounded-[14px] p-3 text-start space-y-2 hover:border-[var(--accent)] transition-colors duration-150"
         >
           <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--text-muted)]">
-            <span className="truncate">{t('scada.kpiFuelLeft')}</span>
+            <span className="truncate">
+              {remainingCalories < 0
+                ? t('scada.kpiFuelOver')
+                : t('scada.kpiFuelLeft')}
+            </span>
             <Flame
               size={13}
               strokeWidth={1.75}
@@ -959,13 +964,21 @@ export function TodayPage() {
                           {s.exercises.map((exLog) => {
                             const ex = exerciseById.get(exLog.exerciseId);
                             const summary = exLog.sets
-                              .map((st) =>
-                                exLog.trackingType === 'time'
-                                  ? `${st.seconds ?? 0}s`
-                                  : exLog.trackingType === 'weight_reps'
-                                    ? `${st.weightKg ?? 0}×${st.reps ?? 0}`
-                                    : `${st.reps ?? 0}`,
-                              )
+                              .map((st) => {
+                                if (exLog.trackingType === 'time') {
+                                  return `${st.seconds ?? 0}s`;
+                                }
+                                if (exLog.trackingType === 'weight_reps') {
+                                  return `${st.weightKg ?? 0}×${st.reps ?? 0}`;
+                                }
+                                if (exLog.trackingType === 'assisted_or_weighted') {
+                                  const mod = st.addedOrAssistedKg ?? 0;
+                                  const prefix =
+                                    mod > 0 ? `+${mod}` : mod < 0 ? `${mod}` : 'BW';
+                                  return `${prefix}×${st.reps ?? 0}`;
+                                }
+                                return `BW×${st.reps ?? 0}`;
+                              })
                               .join(' · ');
 
                             return (
@@ -1011,7 +1024,7 @@ export function TodayPage() {
       {/* Start Vacation / Break Modal */}
       {showBreakModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-md surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 pb-safe">
+          <div className="w-full sm:max-w-md surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 pb-safe-modal">
             <div className="flex items-center justify-between">
               <h3 className="text-[17px] font-semibold">
                 {t('today.breakModalTitle')}
@@ -1073,7 +1086,7 @@ export function TodayPage() {
       {/* Inspect Exercise Technique & Direct Gym Alternatives Modal */}
       {inspectItem && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[90vh] overflow-y-auto pb-safe">
+          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[90dvh] overflow-y-auto pb-safe-modal">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-[18px] font-semibold">

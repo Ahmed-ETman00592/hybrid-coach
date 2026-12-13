@@ -251,6 +251,8 @@
     "summaryTitle": "Workout Summary",
     "summaryVolume": "Total volume",
     "summarySets": "Completed sets",
+    "summaryLevelUps": "New ladder level-ups",
+    "levelBadge": "Level {{level}}",
     "summaryConfirm": "Save Workout",
     "noCompletedWarning": "Complete at least one set before saving.",
     "confirmDiscard": "Discard the active workout session?"
@@ -329,6 +331,9 @@
     "visionKeyDesc": "Paste a free Google AI Studio Gemini key — stored locally on your device only and never uploaded.",
     "visionPickPhoto": "Take or pick meal photo",
     "visionAnalyzing": "Analyzing plate...",
+    "visionCancel": "Cancel",
+    "visionChangeKey": "Change key",
+    "visionNotePlaceholder": "Optional meal note (e.g. air-fried, no oil, 200g)",
     "visionInvalidKey": "Invalid Gemini API key — check Settings.",
     "visionError": "Could not analyze the image; try again or use the Visual Estimator.",
     "visionQuota": "Gemini free quota hit (too many requests). Wait a minute and retry, or use the Visual Estimator.",

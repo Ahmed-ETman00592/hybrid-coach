@@ -146,7 +146,7 @@ export function LibraryPage() {
 
       {selected && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[90vh] overflow-y-auto pb-safe">
+          <div className="w-full sm:max-w-lg surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[90dvh] overflow-y-auto pb-safe-modal">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-[18px] font-semibold">

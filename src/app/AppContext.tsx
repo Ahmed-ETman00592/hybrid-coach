@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { createDemoState } from '../data/demoData';
@@ -27,6 +28,7 @@ import {
   upsertProteinRecord,
 } from '../db/repository';
 import { unlockAudioAlert } from '../domain/audioAlert';
+import { clearVisionModelCache } from '../domain/visionMeal';
 import {
   analyzeBreakStatus,
   applySetUpdateWithCascade,
@@ -239,6 +241,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
   const [bodyWeights, setBodyWeights] = useState<BodyWeightLog[]>([]);
   const [proteinLogs, setProteinLogs] = useState<ProteinLog[]>([]);
+  const proteinLogsRef = useRef<ProteinLog[]>(proteinLogs);
+  proteinLogsRef.current = proteinLogs;
+  const proteinQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [readinessScore, setReadinessScore] = useState<number>(4);
   const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraft | null>(
     () => (typeof window !== 'undefined' ? loadPersistedDraft() : null),
@@ -583,141 +588,164 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [isDemoMode, profile, saveProfile],
   );
 
-  const logProteinDelta = useCallback(
-    async (deltaGrams: number, dateIso = getTodayIso()) => {
-      const existing = proteinLogs.find((p) => p.dateIso === dateIso);
-      const nextGrams = Math.max(
-        0,
-        (existing?.proteinGrams ?? 0) + deltaGrams,
-      );
-      const updated: ProteinLog = {
-        ...existing,
-        id: dateIso,
-        dateIso,
-        proteinGrams: nextGrams,
-        caloriesOnTrack: existing?.caloriesOnTrack ?? false,
-      };
-      if (!isDemoMode) {
-        await upsertProteinRecord(updated);
-      }
-      setProteinLogs((prev) => [
-        ...prev.filter((p) => p.dateIso !== dateIso),
-        updated,
-      ]);
+  const enqueueProteinMutation = useCallback(
+    (mutator: (current: ProteinLog[]) => { nextLogs: ProteinLog[]; updated: ProteinLog }) => {
+      const run = proteinQueueRef.current.then(async () => {
+        const { nextLogs, updated } = mutator(proteinLogsRef.current);
+        proteinLogsRef.current = nextLogs;
+        setProteinLogs(nextLogs);
+        if (!isDemoMode) {
+          await upsertProteinRecord(updated);
+        }
+      });
+      proteinQueueRef.current = run.catch(() => {});
+      return run;
     },
-    [isDemoMode, proteinLogs],
+    [isDemoMode],
+  );
+
+  const logProteinDelta = useCallback(
+    (deltaGrams: number, dateIso = getTodayIso()) =>
+      enqueueProteinMutation((logs) => {
+        const existing = logs.find((p) => p.dateIso === dateIso);
+        const nextGrams = Math.max(0, (existing?.proteinGrams ?? 0) + deltaGrams);
+        const updated: ProteinLog = {
+          ...existing,
+          id: dateIso,
+          dateIso,
+          proteinGrams: nextGrams,
+          caloriesOnTrack: existing?.caloriesOnTrack ?? false,
+        };
+        return {
+          updated,
+          nextLogs: [...logs.filter((p) => p.dateIso !== dateIso), updated],
+        };
+      }),
+    [enqueueProteinMutation],
   );
 
   const addMealEntry = useCallback(
-    async (
-      entry: Omit<LoggedMealEntry, 'id' | 'createdAt'>,
-      dateIso = getTodayIso(),
-    ) => {
-      const existing = proteinLogs.find((p) => p.dateIso === dateIso);
-      const created: LoggedMealEntry = {
-        ...entry,
-        id: `meal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        createdAt: new Date().toISOString(),
-      };
-      const prevMeals = existing?.meals ?? [];
-      const nextMeals = [...prevMeals, created];
+    (entry: Omit<LoggedMealEntry, 'id' | 'createdAt'>, dateIso = getTodayIso()) =>
+      enqueueProteinMutation((logs) => {
+        const existing = logs.find((p) => p.dateIso === dateIso);
+        const created: LoggedMealEntry = {
+          ...entry,
+          id: `meal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: new Date().toISOString(),
+        };
+        const prevMeals = existing?.meals ?? [];
+        const nextMeals = [...prevMeals, created];
 
-      const totalMealProtein = nextMeals.reduce((a, b) => a + b.proteinG, 0);
-      const manualOffsetProtein = Math.max(
-        0,
-        (existing?.proteinGrams ?? 0) -
-          prevMeals.reduce((a, b) => a + b.proteinG, 0),
-      );
-      const proteinGrams = Math.round(totalMealProtein + manualOffsetProtein);
-      const caloriesEstimated = Math.round(
-        nextMeals.reduce((a, b) => a + b.calories, 0),
-      );
-      const carbsGrams = Math.round(
-        nextMeals.reduce((a, b) => a + b.carbsG, 0),
-      );
-      const fatGrams = Math.round(nextMeals.reduce((a, b) => a + b.fatG, 0));
+        const totalMealProtein = nextMeals.reduce((a, b) => a + b.proteinG, 0);
+        const manualOffsetProtein = Math.max(
+          0,
+          (existing?.proteinGrams ?? 0) -
+            prevMeals.reduce((a, b) => a + b.proteinG, 0),
+        );
+        const proteinGrams = Math.round(totalMealProtein + manualOffsetProtein);
+        const caloriesEstimated = Math.round(
+          nextMeals.reduce((a, b) => a + b.calories, 0),
+        );
+        const carbsGrams = Math.round(
+          nextMeals.reduce((a, b) => a + b.carbsG, 0),
+        );
+        const fatGrams = Math.round(nextMeals.reduce((a, b) => a + b.fatG, 0));
 
-      const targetCal = nutritionTargets?.targetCalories ?? 2200;
-      const targetProt = nutritionTargets?.proteinGrams ?? 140;
-      const autoOnTrack =
-        caloriesEstimated >= targetCal * 0.75 &&
-        caloriesEstimated <= targetCal * 1.15 &&
-        proteinGrams >= targetProt * 0.75;
+        const targetCal = nutritionTargets?.targetCalories ?? 2200;
+        const targetProt = nutritionTargets?.proteinGrams ?? 140;
+        const autoOnTrack =
+          caloriesEstimated >= targetCal * 0.75 &&
+          caloriesEstimated <= targetCal * 1.15 &&
+          proteinGrams >= targetProt * 0.75;
 
-      const updated: ProteinLog = {
-        ...existing,
-        id: dateIso,
-        dateIso,
-        proteinGrams,
-        caloriesEstimated,
-        carbsGrams,
-        fatGrams,
-        meals: nextMeals,
-        caloriesOnTrack: autoOnTrack || (existing?.caloriesOnTrack ?? false),
-      };
-      if (!isDemoMode) {
-        await upsertProteinRecord(updated);
-      }
-      setProteinLogs((prev) => [
-        ...prev.filter((p) => p.dateIso !== dateIso),
-        updated,
-      ]);
-    },
-    [isDemoMode, nutritionTargets, proteinLogs],
+        const updated: ProteinLog = {
+          ...existing,
+          id: dateIso,
+          dateIso,
+          proteinGrams,
+          caloriesEstimated,
+          carbsGrams,
+          fatGrams,
+          meals: nextMeals,
+          caloriesOnTrack: autoOnTrack || (existing?.caloriesOnTrack ?? false),
+        };
+        return {
+          updated,
+          nextLogs: [...logs.filter((p) => p.dateIso !== dateIso), updated],
+        };
+      }),
+    [enqueueProteinMutation, nutritionTargets],
   );
 
   const removeMealEntry = useCallback(
-    async (mealId: string, dateIso = getTodayIso()) => {
-      const existing = proteinLogs.find((p) => p.dateIso === dateIso);
-      if (!existing?.meals) return;
-      const prevMeals = existing.meals;
-      const nextMeals = prevMeals.filter((m) => m.id !== mealId);
-      const totalMealProtein = nextMeals.reduce((a, b) => a + b.proteinG, 0);
-      const manualOffsetProtein = Math.max(
-        0,
-        existing.proteinGrams - prevMeals.reduce((a, b) => a + b.proteinG, 0),
-      );
-
-      const updated: ProteinLog = {
-        ...existing,
-        proteinGrams: Math.max(0, Math.round(totalMealProtein + manualOffsetProtein)),
-        caloriesEstimated: Math.round(
+    (mealId: string, dateIso = getTodayIso()) =>
+      enqueueProteinMutation((logs) => {
+        const existing = logs.find((p) => p.dateIso === dateIso);
+        if (!existing?.meals) {
+          const fallback: ProteinLog = existing ?? {
+            id: dateIso,
+            dateIso,
+            proteinGrams: 0,
+            caloriesOnTrack: false,
+          };
+          return { updated: fallback, nextLogs: logs };
+        }
+        const prevMeals = existing.meals;
+        const nextMeals = prevMeals.filter((m) => m.id !== mealId);
+        const totalMealProtein = nextMeals.reduce((a, b) => a + b.proteinG, 0);
+        const manualOffsetProtein = Math.max(
+          0,
+          existing.proteinGrams - prevMeals.reduce((a, b) => a + b.proteinG, 0),
+        );
+        const proteinGrams = Math.max(
+          0,
+          Math.round(totalMealProtein + manualOffsetProtein),
+        );
+        const caloriesEstimated = Math.round(
           nextMeals.reduce((a, b) => a + b.calories, 0),
-        ),
-        carbsGrams: Math.round(nextMeals.reduce((a, b) => a + b.carbsG, 0)),
-        fatGrams: Math.round(nextMeals.reduce((a, b) => a + b.fatG, 0)),
-        meals: nextMeals,
-      };
-      if (!isDemoMode) {
-        await upsertProteinRecord(updated);
-      }
-      setProteinLogs((prev) => [
-        ...prev.filter((p) => p.dateIso !== dateIso),
-        updated,
-      ]);
-    },
-    [isDemoMode, proteinLogs],
+        );
+        const targetCal = nutritionTargets?.targetCalories ?? 2200;
+        const targetProt = nutritionTargets?.proteinGrams ?? 140;
+        const autoOnTrack =
+          nextMeals.length > 0 &&
+          caloriesEstimated >= targetCal * 0.75 &&
+          caloriesEstimated <= targetCal * 1.15 &&
+          proteinGrams >= targetProt * 0.75;
+
+        const updated: ProteinLog = {
+          ...existing,
+          proteinGrams,
+          caloriesEstimated,
+          carbsGrams: Math.round(nextMeals.reduce((a, b) => a + b.carbsG, 0)),
+          fatGrams: Math.round(nextMeals.reduce((a, b) => a + b.fatG, 0)),
+          meals: nextMeals,
+          caloriesOnTrack: autoOnTrack,
+        };
+        return {
+          updated,
+          nextLogs: [...logs.filter((p) => p.dateIso !== dateIso), updated],
+        };
+      }),
+    [enqueueProteinMutation, nutritionTargets],
   );
 
   const toggleCaloriesOnTrack = useCallback(
-    async (dateIso = getTodayIso()) => {
-      const existing = proteinLogs.find((p) => p.dateIso === dateIso);
-      const updated: ProteinLog = {
-        ...existing,
-        id: dateIso,
-        dateIso,
-        proteinGrams: existing?.proteinGrams ?? 0,
-        caloriesOnTrack: !(existing?.caloriesOnTrack ?? false),
-      };
-      if (!isDemoMode) {
-        await upsertProteinRecord(updated);
-      }
-      setProteinLogs((prev) => [
-        ...prev.filter((p) => p.dateIso !== dateIso),
-        updated,
-      ]);
-    },
-    [isDemoMode, proteinLogs],
+    (dateIso = getTodayIso()) =>
+      enqueueProteinMutation((logs) => {
+        const existing = logs.find((p) => p.dateIso === dateIso);
+        const updated: ProteinLog = {
+          ...existing,
+          id: dateIso,
+          dateIso,
+          proteinGrams: existing?.proteinGrams ?? 0,
+          caloriesOnTrack: !(existing?.caloriesOnTrack ?? false),
+        };
+        return {
+          updated,
+          nextLogs: [...logs.filter((p) => p.dateIso !== dateIso), updated],
+        };
+      }),
+    [enqueueProteinMutation],
   );
 
   const getLastSessionSummaryForExercise = useCallback(
@@ -1191,7 +1219,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const resetAllData = useCallback(async () => {
     setIsDemoMode(false);
     await clearAllAppData();
+    clearVisionModelCache();
+    if (typeof window !== 'undefined') {
+      try {
+        const staticKeys = [
+          DRAFT_STORAGE_KEY,
+          ...LEGACY_DRAFT_STORAGE_KEYS,
+          REST_TIMER_STORAGE_KEY,
+          'hc_posture_logs_v1',
+          'hc_gemini_api_key_v1',
+        ];
+        for (const k of staticKeys) {
+          window.localStorage.removeItem(k);
+        }
+        for (let i = window.localStorage.length - 1; i >= 0; i--) {
+          const key = window.localStorage.key(i);
+          if (key?.startsWith('hc_workout_checklist_v1_')) {
+            window.localStorage.removeItem(key);
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setActiveDraft(null);
+    setRestTimer({ endsAtMs: null, totalSec: 90 });
+    setRestDockOpen(false);
     await hydrateFromDb();
   }, [hydrateFromDb]);
 

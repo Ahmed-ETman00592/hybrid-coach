@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --bg-deepest: #07090e;
   --bg-page: #0b0e14;
   --bg-card: #111620;
@@ -32,7 +33,7 @@ body {
   color: var(--text-primary);
   min-height: 100%;
   overscroll-behavior-y: contain;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 html[lang="ar"] body {
@@ -134,12 +135,18 @@ html[lang="en"] body {
   border-color: var(--border-hairline);
 }
 
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 
-.pt-safe {
-  padding-top: env(safe-area-inset-top, 0px);
+  .pb-safe-modal {
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
 }
 
 /* Remove number input spinners on mobile and desktop */

@@ -30,7 +30,7 @@ import {
   DAY_RAMP_WARMUP,
   DAY_STRETCHES,
 } from '../../data/mobility';
-import { DAY_SEQUENCE } from '../../data/program';
+import { DAY_SEQUENCE, LADDER_META } from '../../data/program';
 import {
   computeRampUpSets,
   computeSessionVolumeKg,
@@ -49,6 +49,7 @@ import { PatternGlyph } from '../../ui/PatternGlyph';
 const CHECKLIST_PREFIX = 'hc_workout_checklist_v1_';
 
 interface WorkoutChecklistState {
+  activeView?: string;
   raiseDone: boolean;
   mobilizeChecks: Record<string, boolean>;
   potentiateDone: boolean;
@@ -57,6 +58,7 @@ interface WorkoutChecklistState {
 }
 
 const EMPTY_CHECKLIST: WorkoutChecklistState = {
+  activeView: 'auto',
   raiseDone: false,
   mobilizeChecks: {},
   potentiateDone: false,
@@ -71,6 +73,10 @@ function loadWorkoutChecklist(draftId?: string): WorkoutChecklistState {
     if (!raw) return EMPTY_CHECKLIST;
     const parsed = JSON.parse(raw) as Partial<WorkoutChecklistState>;
     return {
+      activeView:
+        typeof parsed.activeView === 'string' && parsed.activeView
+          ? parsed.activeView
+          : 'auto',
       raiseDone: Boolean(parsed.raiseDone),
       mobilizeChecks:
         parsed.mobilizeChecks && typeof parsed.mobilizeChecks === 'object'
@@ -114,6 +120,72 @@ function formatElapsed(startedAtIso: string, nowMs: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function NumericSetInput({
+  value,
+  step,
+  min,
+  inputMode = 'decimal',
+  className,
+  onCommit,
+}: {
+  value: number;
+  step?: string;
+  min?: number;
+  inputMode?: 'decimal' | 'numeric';
+  className: string;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraft(String(value));
+    }
+  }, [value]);
+
+  return (
+    <input
+      type="number"
+      step={step}
+      inputMode={inputMode}
+      value={draft}
+      onFocus={(e) => {
+        focusedRef.current = true;
+        e.currentTarget.select();
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        if (raw === '' || raw === '-' || raw.endsWith('.')) return;
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) {
+          onCommit(min !== undefined ? Math.max(min, parsed) : parsed);
+        }
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        const raw = draft.trim();
+        if (raw === '' || raw === '-') {
+          const fallback = min !== undefined ? Math.max(min, 0) : 0;
+          onCommit(fallback);
+          setDraft(String(fallback));
+          return;
+        }
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) {
+          const clamped = min !== undefined ? Math.max(min, parsed) : parsed;
+          onCommit(clamped);
+          setDraft(String(clamped));
+        } else {
+          setDraft(String(value));
+        }
+      }}
+      className={className}
+    />
+  );
+}
+
 export function WorkoutPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -135,10 +207,13 @@ export function WorkoutPage() {
     postponeDraftExercise,
     discardWorkout,
     completeActiveWorkout,
+    previewLevelUps,
   } = useApp();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [activeView, setActiveView] = useState<string>('auto');
+  const [activeView, setActiveView] = useState<string>(
+    () => loadWorkoutChecklist(activeDraft?.id).activeView ?? 'auto',
+  );
   const [showDaySwitch, setShowDaySwitch] = useState(false);
   const [techniqueOpen, setTechniqueOpen] = useState(false);
   const [raiseDone, setRaiseDone] = useState(
@@ -184,6 +259,7 @@ export function WorkoutPage() {
   useEffect(() => {
     const id = activeDraft?.id;
     const saved = loadWorkoutChecklist(id);
+    setActiveView(saved.activeView ?? 'auto');
     setRaiseDone(saved.raiseDone);
     setMobilizeChecks(saved.mobilizeChecks);
     setPotentiateDone(saved.potentiateDone);
@@ -197,6 +273,7 @@ export function WorkoutPage() {
     if (typeof window === 'undefined' || !id) return;
     try {
       const payload: WorkoutChecklistState = {
+        activeView,
         raiseDone,
         mobilizeChecks,
         potentiateDone,
@@ -212,6 +289,7 @@ export function WorkoutPage() {
     }
   }, [
     activeDraft?.id,
+    activeView,
     raiseDone,
     mobilizeChecks,
     potentiateDone,
@@ -546,9 +624,19 @@ export function WorkoutPage() {
       ctx.strokeStyle = 'rgba(238, 242, 247, 0.14)';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(bx, 240, 248, 130);
-      ctx.fillStyle = '#9da7b8';
-      ctx.font = '20px system-ui, sans-serif';
-      ctx.fillText(m.label, bx + 20, 282);
+      ctx.save();
+      if (lang === 'ar') {
+        ctx.direction = 'rtl';
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#9da7b8';
+        ctx.font = '20px system-ui, sans-serif';
+        ctx.fillText(m.label, bx + 228, 282);
+      } else {
+        ctx.fillStyle = '#9da7b8';
+        ctx.font = '20px system-ui, sans-serif';
+        ctx.fillText(m.label, bx + 20, 282);
+      }
+      ctx.restore();
       ctx.fillStyle = i === 1 ? '#34d399' : '#38bdf8';
       ctx.font = 'bold 38px monospace';
       ctx.fillText(m.val, bx + 20, 340);
@@ -1349,18 +1437,14 @@ export function WorkoutPage() {
                             >
                               <Minus size={13} strokeWidth={1.75} />
                             </button>
-                            <input
-                              type="number"
-                              step="0.5"
-                              inputMode="decimal"
+                            <NumericSetInput
                               value={set.weightKg ?? 0}
-                              onFocus={(e) => e.currentTarget.select()}
-                              onChange={(e) =>
+                              step="0.5"
+                              min={0}
+                              inputMode="decimal"
+                              onCommit={(nextVal) =>
                                 updateDraftSet(activeItem.slot.id, idx, {
-                                  weightKg: Math.max(
-                                    0,
-                                    Number(e.target.value) || 0,
-                                  ),
+                                  weightKg: nextVal,
                                 })
                               }
                               className="w-12 h-9 rounded-[7px] surface-raised font-mono-num text-[16px] sm:text-[15px] text-center outline-none"
@@ -1395,16 +1479,13 @@ export function WorkoutPage() {
                             >
                               <Minus size={13} strokeWidth={1.75} />
                             </button>
-                            <input
-                              type="number"
+                            <NumericSetInput
+                              value={set.addedOrAssistedKg ?? 0}
                               step="2.5"
                               inputMode="decimal"
-                              value={set.addedOrAssistedKg ?? 0}
-                              onFocus={(e) => e.currentTarget.select()}
-                              onChange={(e) =>
+                              onCommit={(nextVal) =>
                                 updateDraftSet(activeItem.slot.id, idx, {
-                                  addedOrAssistedKg:
-                                    Number(e.target.value) || 0,
+                                  addedOrAssistedKg: nextVal,
                                 })
                               }
                               className="w-12 h-9 rounded-[7px] surface-raised font-mono-num text-[16px] sm:text-[15px] text-center outline-none"
@@ -1475,19 +1556,13 @@ export function WorkoutPage() {
                             >
                               <Minus size={13} strokeWidth={1.75} />
                             </button>
-                            <input
-                              type="number"
+                            <NumericSetInput
+                              value={isHolding ? holdElapsedSec : (set.seconds ?? 35)}
+                              min={1}
                               inputMode="numeric"
-                              value={
-                                isHolding ? holdElapsedSec : (set.seconds ?? 35)
-                              }
-                              onFocus={(e) => e.currentTarget.select()}
-                              onChange={(e) =>
+                              onCommit={(nextVal) =>
                                 updateDraftSet(activeItem.slot.id, idx, {
-                                  seconds: Math.max(
-                                    1,
-                                    Number(e.target.value) || 0,
-                                  ),
+                                  seconds: nextVal,
                                 })
                               }
                               className="w-11 h-9 rounded-[7px] surface-raised font-mono-num text-[16px] sm:text-[15px] text-center outline-none"
@@ -1518,17 +1593,13 @@ export function WorkoutPage() {
                             >
                               <Minus size={13} strokeWidth={1.75} />
                             </button>
-                            <input
-                              type="number"
-                              inputMode="numeric"
+                            <NumericSetInput
                               value={set.reps ?? 8}
-                              onFocus={(e) => e.currentTarget.select()}
-                              onChange={(e) =>
+                              min={0}
+                              inputMode="numeric"
+                              onCommit={(nextVal) =>
                                 updateDraftSet(activeItem.slot.id, idx, {
-                                  reps: Math.max(
-                                    0,
-                                    Number(e.target.value) || 0,
-                                  ),
+                                  reps: nextVal,
                                 })
                               }
                               className="w-11 h-9 rounded-[7px] surface-raised font-mono-num text-[16px] sm:text-[15px] text-center outline-none"
@@ -1604,7 +1675,7 @@ export function WorkoutPage() {
       {/* Machine Busy Modal: Postpone to End OR Swap */}
       {busyTarget && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-md surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[85vh] overflow-y-auto pb-safe">
+          <div className="w-full sm:max-w-md surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 max-h-[85dvh] overflow-y-auto pb-safe-modal">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[16px] font-semibold">
                 {t('workout.busyModalTitle')}
@@ -1740,7 +1811,7 @@ export function WorkoutPage() {
       {/* Finish Summary Modal */}
       {showSummary && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-md surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 pb-safe">
+          <div className="w-full sm:max-w-md surface-card rounded-t-[20px] sm:rounded-[16px] p-5 space-y-4 pb-safe-modal">
             <div className="flex items-center justify-between">
               <h3 className="text-[18px] font-semibold">
                 {t('workout.summaryTitle')}
@@ -1772,6 +1843,29 @@ export function WorkoutPage() {
                 </div>
               </div>
             </div>
+
+            {(() => {
+              const ups = previewLevelUps();
+              if (ups.length === 0) return null;
+              return (
+                <div className="rounded-[12px] bg-[var(--positive)]/12 border border-[var(--positive)]/35 p-3 space-y-1.5">
+                  <div className="text-[12px] font-semibold text-[var(--positive)]">
+                    {t('workout.summaryLevelUps')}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ups.map((up) => (
+                      <span
+                        key={up.ladderId}
+                        className="text-[11px] px-2 py-0.5 rounded-[6px] surface-raised text-[var(--text-primary)] font-medium"
+                      >
+                        {LADDER_META[up.ladderId]?.name[lang] ?? up.ladderId} ·{' '}
+                        {t('workout.levelBadge', { level: up.newLevel })}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
