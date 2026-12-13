@@ -31,8 +31,12 @@ export function OnboardingFlow() {
   const { saveProfile, saveGym, setLanguage, enterDemoMode } = useApp();
   const lang = (i18n.language === 'en' ? 'en' : 'ar') as Language;
 
+  const isFriendPreset =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('preset') === 'swimmer';
+
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [name, setName] = useState('أحمد');
+  const [name, setName] = useState('');
   const [sex, setSex] = useState<Sex>('male');
   const [age, setAge] = useState(22);
   const [heightCm, setHeightCm] = useState(176);
@@ -40,6 +44,7 @@ export function OnboardingFlow() {
   const [goal, setGoal] = useState<Goal>('recomp');
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>('moderate');
   const [daysPerWeek, setDaysPerWeek] = useState<3 | 4 | 5>(4);
+  const [phase, setPhase] = useState<'foundation' | 'build'>('foundation');
 
   const [equipment, setEquipment] = useState<EquipmentId[]>(
     DEFAULT_GYM_PROFILE.equipment,
@@ -84,11 +89,12 @@ export function OnboardingFlow() {
         id: 'default',
         equipment: Array.from(new Set<EquipmentId>(['bodyweight', ...equipment])),
         increments,
+        gymProfileVersion: DEFAULT_GYM_PROFILE.gymProfileVersion ?? 2,
         updatedAt: now,
       });
       await saveProfile({
         id: 'primary',
-        name: name.trim() || (lang === 'ar' ? 'أحمد' : 'Ahmed'),
+        name: name.trim() || (lang === 'ar' ? 'بطل' : 'Athlete'),
         language: lang,
         sex,
         age: Math.max(14, age),
@@ -98,7 +104,7 @@ export function OnboardingFlow() {
         activityLevel,
         daysPerWeek,
         nextDayType: 'upper_a',
-        phase: 'foundation',
+        phase,
         createdAt: now,
         updatedAt: now,
       });
@@ -149,9 +155,16 @@ export function OnboardingFlow() {
         {step === 1 && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <h1 className="text-[22px] font-semibold">
-                {t('onboarding.title1')}
-              </h1>
+              <div className="space-y-1">
+                <h1 className="text-[22px] font-semibold">
+                  {t('onboarding.title1')}
+                </h1>
+                {isFriendPreset && (
+                  <div className="text-[12px] text-[var(--accent)] font-medium">
+                    {t('onboarding.friendPresetNotice')}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={enterDemoMode}
@@ -173,7 +186,7 @@ export function OnboardingFlow() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder={t('onboarding.namePlaceholder')}
-                    className="w-full h-11 px-3 rounded-[10px] surface-raised text-[15px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                    className="w-full h-11 px-3 rounded-[10px] surface-raised text-[16px] sm:text-[14px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                   />
                 </label>
 
@@ -210,7 +223,7 @@ export function OnboardingFlow() {
                     inputMode="numeric"
                     value={age}
                     onChange={(e) => setAge(Number(e.target.value) || 0)}
-                    className="w-full h-11 px-3 rounded-[10px] surface-raised font-mono-num text-[15px] text-center outline-none focus:border-[var(--accent)]"
+                    className="w-full h-11 px-3 rounded-[10px] surface-raised font-mono-num text-[16px] sm:text-[14px] text-center outline-none focus:border-[var(--accent)]"
                   />
                 </label>
                 <label className="block space-y-1.5">
@@ -222,7 +235,7 @@ export function OnboardingFlow() {
                     inputMode="numeric"
                     value={heightCm}
                     onChange={(e) => setHeightCm(Number(e.target.value) || 0)}
-                    className="w-full h-11 px-3 rounded-[10px] surface-raised font-mono-num text-[15px] text-center outline-none focus:border-[var(--accent)]"
+                    className="w-full h-11 px-3 rounded-[10px] surface-raised font-mono-num text-[16px] sm:text-[14px] text-center outline-none focus:border-[var(--accent)]"
                   />
                 </label>
                 <label className="block space-y-1.5">
@@ -234,7 +247,7 @@ export function OnboardingFlow() {
                     inputMode="decimal"
                     value={weightKg}
                     onChange={(e) => setWeightKg(Number(e.target.value) || 0)}
-                    className="w-full h-11 px-3 rounded-[10px] surface-raised font-mono-num text-[15px] text-center outline-none focus:border-[var(--accent)]"
+                    className="w-full h-11 px-3 rounded-[10px] surface-raised font-mono-num text-[16px] sm:text-[14px] text-center outline-none focus:border-[var(--accent)]"
                   />
                 </label>
               </div>
@@ -278,7 +291,7 @@ export function OnboardingFlow() {
                     onChange={(e) =>
                       setActivityLevel(e.target.value as ActivityLevel)
                     }
-                    className="w-full h-11 px-3 rounded-[10px] surface-raised text-[14px] text-[var(--text-primary)] outline-none"
+                    className="w-full h-11 px-3 rounded-[10px] surface-raised text-[16px] sm:text-[14px] text-[var(--text-primary)] outline-none"
                   >
                     {(
                       [
@@ -312,6 +325,30 @@ export function OnboardingFlow() {
                         }`}
                       >
                         {t('onboarding.daysUnit', { count: d })}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <span className="text-[13px] text-[var(--text-secondary)] block">
+                    {t('onboarding.phaseLabel')}
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['foundation', 'build'] as const).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setPhase(p)}
+                        className={`h-11 px-2 rounded-[10px] text-[12px] font-medium border transition-colors duration-150 ${
+                          phase === p
+                            ? 'bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--accent)]'
+                            : 'surface-raised text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {p === 'foundation'
+                          ? t('today.phaseFoundationShort')
+                          : t('today.phaseBuildShort')}
                       </button>
                     ))}
                   </div>
@@ -479,7 +516,7 @@ export function OnboardingFlow() {
                           [key]: Number(e.target.value) || 2.5,
                         }))
                       }
-                      className="w-full h-10 px-2 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
+                      className="w-full h-10 px-2 rounded-[8px] surface-raised font-mono-num text-[16px] sm:text-[14px] text-center outline-none"
                     />
                   </label>
                 ))}

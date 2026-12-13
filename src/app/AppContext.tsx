@@ -26,8 +26,10 @@ import {
   upsertBodyWeightRecord,
   upsertProteinRecord,
 } from '../db/repository';
+import { unlockAudioAlert } from '../domain/audioAlert';
 import {
   analyzeBreakStatus,
+  applySetUpdateWithCascade,
   buildPrefillSets,
   computeSessionVolumeKg,
   evaluateDoubleProgression,
@@ -58,6 +60,7 @@ import type {
   LadderId,
   LadderState,
   Language,
+  LoggedMealEntry,
   NutritionTargets,
   PlannedSlotExercise,
   ProteinLog,
@@ -79,11 +82,12 @@ export interface ActiveWorkoutDraft {
   formMap: Record<string, FormQuality>;
 }
 
-const DRAFT_STORAGE_KEY = 'hc_active_workout_draft_v4';
+const DRAFT_STORAGE_KEY = 'hc_active_workout_draft_v5';
 const LEGACY_DRAFT_STORAGE_KEYS = [
   'hc_active_workout_draft_v1',
   'hc_active_workout_draft_v2',
   'hc_active_workout_draft_v3',
+  'hc_active_workout_draft_v4',
 ];
 const REST_TIMER_STORAGE_KEY = 'hc_rest_timer_v1';
 
@@ -157,8 +161,15 @@ interface AppContextValue {
   saveGym: (next: GymProfile) => Promise<void>;
   setLadderLevel: (ladderId: LadderId, level: number) => Promise<void>;
   switchCycleDay: (day: DayType) => Promise<void>;
+  switchActiveWorkoutDay: (day: DayType) => Promise<void>;
+  setTrainingPhase: (phase: 'foundation' | 'build') => Promise<void>;
   logBodyWeight: (weightKg: number, dateIso?: string) => Promise<void>;
   logProteinDelta: (deltaGrams: number, dateIso?: string) => Promise<void>;
+  addMealEntry: (
+    entry: Omit<LoggedMealEntry, 'id' | 'createdAt'>,
+    dateIso?: string,
+  ) => Promise<void>;
+  removeMealEntry: (mealId: string, dateIso?: string) => Promise<void>;
   toggleCaloriesOnTrack: (dateIso?: string) => Promise<void>;
   getLastSessionSummaryForExercise: (exerciseId: string) => string | null;
   startWorkout: (dayType: DayType) => void;
@@ -173,6 +184,10 @@ interface AppContextValue {
     slotId: string,
     newExerciseId: string,
     makeDefault?: boolean,
+  ) => void;
+  setPreferredSlotExercise: (
+    slotId: string,
+    exerciseId: string | null,
   ) => void;
   resetSlotPreference: (slotId: string) => void;
   postponeDraftExercise: (slotId: string) => void;
@@ -252,6 +267,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [restTimer]);
 
   const startRestTimer = useCallback((seconds: number) => {
+    unlockAudioAlert();
     const clamped = Math.max(5, Math.round(seconds));
     setRestTimer({
       endsAtMs: Date.now() + clamped * 1000,
@@ -260,6 +276,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const adjustRestTimer = useCallback((deltaSeconds: number) => {
+    unlockAudioAlert();
     setRestTimer((prev) => {
       const now = Date.now();
       const currentRem = prev.endsAtMs
@@ -471,6 +488,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [profile, saveProfile],
   );
 
+  const switchActiveWorkoutDay = useCallback(
+    async (day: DayType) => {
+      if (profile) {
+        await saveProfile({ ...profile, nextDayType: day });
+      }
+      const items = generateWorkoutPlan({
+        dayType: day,
+        slots: PPL_SLOTS,
+        gym,
+        ladders,
+        exercises: EXERCISES,
+        sessions,
+        readinessScore,
+        breakAnalysis,
+        phase: profile?.phase ?? 'foundation',
+      });
+      stopRestTimer();
+      setActiveDraft({
+        id: `session_${Date.now()}`,
+        dayType: day,
+        startedAt: new Date().toISOString(),
+        readinessScore,
+        items,
+        swappedFromMap: {},
+        painMap: {},
+        formMap: {},
+      });
+    },
+    [
+      breakAnalysis,
+      gym,
+      ladders,
+      profile,
+      readinessScore,
+      saveProfile,
+      sessions,
+      stopRestTimer,
+    ],
+  );
+
+  const setTrainingPhase = useCallback(
+    async (phase: 'foundation' | 'build') => {
+      if (profile) {
+        await saveProfile({ ...profile, phase });
+      }
+      setActiveDraft((prev) => {
+        if (!prev) return null;
+        const hasAnyCompleted = prev.items.some((it) =>
+          it.prefillSets.some((s) => s.completed),
+        );
+        if (hasAnyCompleted) return prev;
+        const regenerated = generateWorkoutPlan({
+          dayType: prev.dayType,
+          slots: PPL_SLOTS,
+          gym,
+          ladders,
+          exercises: EXERCISES,
+          sessions,
+          readinessScore: prev.readinessScore,
+          breakAnalysis,
+          phase,
+        });
+        return {
+          ...prev,
+          items: regenerated,
+        };
+      });
+    },
+    [breakAnalysis, gym, ladders, profile, saveProfile, sessions],
+  );
+
   const logBodyWeight = useCallback(
     async (weightKg: number, dateIso = getTodayIso()) => {
       if (weightKg <= 20 || weightKg > 300) return;
@@ -503,6 +591,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (existing?.proteinGrams ?? 0) + deltaGrams,
       );
       const updated: ProteinLog = {
+        ...existing,
         id: dateIso,
         dateIso,
         proteinGrams: nextGrams,
@@ -519,10 +608,102 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [isDemoMode, proteinLogs],
   );
 
+  const addMealEntry = useCallback(
+    async (
+      entry: Omit<LoggedMealEntry, 'id' | 'createdAt'>,
+      dateIso = getTodayIso(),
+    ) => {
+      const existing = proteinLogs.find((p) => p.dateIso === dateIso);
+      const created: LoggedMealEntry = {
+        ...entry,
+        id: `meal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date().toISOString(),
+      };
+      const prevMeals = existing?.meals ?? [];
+      const nextMeals = [...prevMeals, created];
+
+      const totalMealProtein = nextMeals.reduce((a, b) => a + b.proteinG, 0);
+      const manualOffsetProtein = Math.max(
+        0,
+        (existing?.proteinGrams ?? 0) -
+          prevMeals.reduce((a, b) => a + b.proteinG, 0),
+      );
+      const proteinGrams = Math.round(totalMealProtein + manualOffsetProtein);
+      const caloriesEstimated = Math.round(
+        nextMeals.reduce((a, b) => a + b.calories, 0),
+      );
+      const carbsGrams = Math.round(
+        nextMeals.reduce((a, b) => a + b.carbsG, 0),
+      );
+      const fatGrams = Math.round(nextMeals.reduce((a, b) => a + b.fatG, 0));
+
+      const targetCal = nutritionTargets?.targetCalories ?? 2200;
+      const targetProt = nutritionTargets?.proteinGrams ?? 140;
+      const autoOnTrack =
+        caloriesEstimated >= targetCal * 0.75 &&
+        caloriesEstimated <= targetCal * 1.15 &&
+        proteinGrams >= targetProt * 0.75;
+
+      const updated: ProteinLog = {
+        ...existing,
+        id: dateIso,
+        dateIso,
+        proteinGrams,
+        caloriesEstimated,
+        carbsGrams,
+        fatGrams,
+        meals: nextMeals,
+        caloriesOnTrack: autoOnTrack || (existing?.caloriesOnTrack ?? false),
+      };
+      if (!isDemoMode) {
+        await upsertProteinRecord(updated);
+      }
+      setProteinLogs((prev) => [
+        ...prev.filter((p) => p.dateIso !== dateIso),
+        updated,
+      ]);
+    },
+    [isDemoMode, nutritionTargets, proteinLogs],
+  );
+
+  const removeMealEntry = useCallback(
+    async (mealId: string, dateIso = getTodayIso()) => {
+      const existing = proteinLogs.find((p) => p.dateIso === dateIso);
+      if (!existing?.meals) return;
+      const prevMeals = existing.meals;
+      const nextMeals = prevMeals.filter((m) => m.id !== mealId);
+      const totalMealProtein = nextMeals.reduce((a, b) => a + b.proteinG, 0);
+      const manualOffsetProtein = Math.max(
+        0,
+        existing.proteinGrams - prevMeals.reduce((a, b) => a + b.proteinG, 0),
+      );
+
+      const updated: ProteinLog = {
+        ...existing,
+        proteinGrams: Math.max(0, Math.round(totalMealProtein + manualOffsetProtein)),
+        caloriesEstimated: Math.round(
+          nextMeals.reduce((a, b) => a + b.calories, 0),
+        ),
+        carbsGrams: Math.round(nextMeals.reduce((a, b) => a + b.carbsG, 0)),
+        fatGrams: Math.round(nextMeals.reduce((a, b) => a + b.fatG, 0)),
+        meals: nextMeals,
+      };
+      if (!isDemoMode) {
+        await upsertProteinRecord(updated);
+      }
+      setProteinLogs((prev) => [
+        ...prev.filter((p) => p.dateIso !== dateIso),
+        updated,
+      ]);
+    },
+    [isDemoMode, proteinLogs],
+  );
+
   const toggleCaloriesOnTrack = useCallback(
     async (dateIso = getTodayIso()) => {
       const existing = proteinLogs.find((p) => p.dateIso === dateIso);
       const updated: ProteinLog = {
+        ...existing,
         id: dateIso,
         dateIso,
         proteinGrams: existing?.proteinGrams ?? 0,
@@ -584,6 +765,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         sessions,
         readinessScore,
         breakAnalysis,
+        phase: profile?.phase ?? 'foundation',
       });
 
       setActiveDraft({
@@ -597,7 +779,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         formMap: {},
       });
     },
-    [breakAnalysis, gym, ladders, readinessScore, sessions],
+    [breakAnalysis, gym, ladders, profile?.phase, readinessScore, sessions],
   );
 
   const updateDraftSet = useCallback(
@@ -608,8 +790,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           items: prev.items.map((item) => {
             if (item.slot.id !== slotId) return item;
-            const nextSets = item.prefillSets.map((s, idx) =>
-              idx === setIndex ? { ...s, ...patch } : s,
+            const nextSets = applySetUpdateWithCascade(
+              item.prefillSets,
+              setIndex,
+              patch,
             );
             return { ...item, prefillSets: nextSets };
           }),
@@ -765,6 +949,66 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [gym, ladders, saveGym, sessions],
+  );
+
+  const setPreferredSlotExercise = useCallback(
+    (slotId: string, exerciseId: string | null) => {
+      if (exerciseId === null) {
+        resetSlotPreference(slotId);
+        return;
+      }
+      const targetEx = EXERCISES.find((e) => e.id === exerciseId);
+      if (!targetEx) return;
+      const nextPrefs = {
+        ...(gym.preferredSlotExercises ?? {}),
+        [slotId]: exerciseId,
+      };
+      void saveGym({
+        ...gym,
+        preferredSlotExercises: nextPrefs,
+      });
+
+      const slot = PPL_SLOTS.find((s) => s.id === slotId);
+      const recentLogs = getRecentExerciseLogs(targetEx.id, sessions);
+      const latestLog = recentLogs[0];
+      const rec = evaluateDoubleProgression(
+        targetEx,
+        recentLogs,
+        gym,
+        slot?.repRange,
+      );
+
+      setActiveDraft((prev) => {
+        if (!prev) return null;
+        const nextSwapped = { ...prev.swappedFromMap };
+        const items = prev.items.map((item) => {
+          if (item.slot.id !== slotId) return item;
+          if (!nextSwapped[slotId]) {
+            nextSwapped[slotId] = item.exercise.id;
+          }
+          const newSets = buildPrefillSets(
+            targetEx,
+            item.targetSets,
+            latestLog,
+            rec,
+            item.slot.repRange,
+            item.slot.timeTargetSec,
+          );
+          return {
+            ...item,
+            exercise: targetEx,
+            prefillSets: newSets,
+            recommendation: rec,
+          };
+        });
+        return {
+          ...prev,
+          items,
+          swappedFromMap: nextSwapped,
+        };
+      });
+    },
+    [gym, resetSlotPreference, saveGym, sessions],
   );
 
   const postponeDraftExercise = useCallback((slotId: string) => {
@@ -984,8 +1228,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveGym,
     setLadderLevel,
     switchCycleDay,
+    switchActiveWorkoutDay,
+    setTrainingPhase,
     logBodyWeight,
     logProteinDelta,
+    addMealEntry,
+    removeMealEntry,
     toggleCaloriesOnTrack,
     getLastSessionSummaryForExercise,
     startWorkout,
@@ -993,6 +1241,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     addDraftSet,
     removeDraftSet,
     swapDraftExercise,
+    setPreferredSlotExercise,
     resetSlotPreference,
     postponeDraftExercise,
     setDraftPain,

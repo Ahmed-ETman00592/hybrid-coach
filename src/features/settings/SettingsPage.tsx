@@ -2,10 +2,13 @@ import {
   BookOpen,
   Check,
   ChevronRight,
+  Copy,
   Download,
   Eye,
+  KeyRound,
   PlusSquare,
   Share,
+  Share2,
   Smartphone,
   Trash2,
   Upload,
@@ -25,6 +28,10 @@ import type {
   Goal,
   Language,
 } from '../../domain/types';
+import {
+  getStoredGeminiKey,
+  setStoredGeminiKey,
+} from '../../domain/visionMeal';
 import { EquipmentIcon } from '../../ui/EquipmentIcon';
 
 export function SettingsPage() {
@@ -37,6 +44,7 @@ export function SettingsPage() {
     gym,
     saveProfile,
     saveGym,
+    setTrainingPhase,
     enterDemoMode,
     exitDemoMode,
     exportBackup,
@@ -45,7 +53,7 @@ export function SettingsPage() {
   } = useApp();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [name, setName] = useState(profile?.name ?? 'أحمد');
+  const [name, setName] = useState(profile?.name ?? '');
   const [age, setAge] = useState(profile?.age ?? 22);
   const [heightCm, setHeightCm] = useState(profile?.heightCm ?? 176);
   const [weightKg, setWeightKg] = useState(profile?.weightKg ?? 74);
@@ -54,6 +62,11 @@ export function SettingsPage() {
     profile?.activityLevel ?? 'moderate',
   );
   const [savedNotice, setSavedNotice] = useState(false);
+  const [copiedLinkNotice, setCopiedLinkNotice] = useState(false);
+  const [geminiKeyInput, setGeminiKeyInput] = useState(() =>
+    typeof window !== 'undefined' ? getStoredGeminiKey() : '',
+  );
+  const [keySavedNotice, setKeySavedNotice] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [showIosModal, setShowIosModal] = useState(false);
 
@@ -127,6 +140,43 @@ export function SettingsPage() {
     }
   };
 
+  const friendInviteUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname.split('#')[0]}?preset=swimmer`
+      : 'https://ahmed-etman00592.github.io/hybrid-coach/?preset=swimmer';
+
+  const handleCopyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(friendInviteUrl);
+      setCopiedLinkNotice(true);
+      window.setTimeout(() => setCopiedLinkNotice(false), 2000);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
+  const handleShareInvite = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: t('app.name'),
+          text: t('settings.shareFriendMessage'),
+          url: friendInviteUrl,
+        });
+        return;
+      } catch {
+        // Fallback to copy
+      }
+    }
+    await handleCopyInvite();
+  };
+
+  const handleSaveGeminiKey = () => {
+    setStoredGeminiKey(geminiKeyInput);
+    setKeySavedNotice(true);
+    window.setTimeout(() => setKeySavedNotice(false), 1800);
+  };
+
   return (
     <div className="space-y-5">
       <h1 className="text-[22px] font-semibold">{t('settings.title')}</h1>
@@ -172,7 +222,7 @@ export function SettingsPage() {
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full h-10 px-3 rounded-[8px] surface-raised text-[14px] outline-none"
+              className="w-full h-10 px-3 rounded-[8px] surface-raised text-[16px] sm:text-[14px] outline-none"
             />
           </label>
           <label className="block space-y-1">
@@ -183,7 +233,7 @@ export function SettingsPage() {
               type="number"
               value={age}
               onChange={(e) => setAge(Number(e.target.value) || 0)}
-              className="w-full h-10 px-2 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
+              className="w-full h-10 px-2 rounded-[8px] surface-raised font-mono-num text-[16px] sm:text-[14px] text-center outline-none"
             />
           </label>
           <label className="block space-y-1">
@@ -194,7 +244,7 @@ export function SettingsPage() {
               type="number"
               value={heightCm}
               onChange={(e) => setHeightCm(Number(e.target.value) || 0)}
-              className="w-full h-10 px-2 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
+              className="w-full h-10 px-2 rounded-[8px] surface-raised font-mono-num text-[16px] sm:text-[14px] text-center outline-none"
             />
           </label>
           <label className="block space-y-1">
@@ -206,7 +256,7 @@ export function SettingsPage() {
               step="0.1"
               value={weightKg}
               onChange={(e) => setWeightKg(Number(e.target.value) || 0)}
-              className="w-full h-10 px-2 rounded-[8px] surface-raised font-mono-num text-[14px] text-center outline-none"
+              className="w-full h-10 px-2 rounded-[8px] surface-raised font-mono-num text-[16px] sm:text-[14px] text-center outline-none"
             />
           </label>
         </div>
@@ -219,7 +269,7 @@ export function SettingsPage() {
             <select
               value={goal}
               onChange={(e) => setGoal(e.target.value as Goal)}
-              className="w-full h-10 px-3 rounded-[8px] surface-raised text-[14px] outline-none"
+              className="w-full h-10 px-3 rounded-[8px] surface-raised text-[16px] sm:text-[14px] outline-none"
             >
               <option value="recomp">{t('goals.recomp')}</option>
               <option value="lean_cut">{t('goals.lean_cut')}</option>
@@ -236,7 +286,7 @@ export function SettingsPage() {
               onChange={(e) =>
                 setActivityLevel(e.target.value as ActivityLevel)
               }
-              className="w-full h-10 px-3 rounded-[8px] surface-raised text-[14px] outline-none"
+              className="w-full h-10 px-3 rounded-[8px] surface-raised text-[16px] sm:text-[14px] outline-none"
             >
               {(
                 ['sedentary', 'light', 'moderate', 'active'] as ActivityLevel[]
@@ -365,10 +415,101 @@ export function SettingsPage() {
                     },
                   })
                 }
-                className="w-full h-9 px-2 rounded-[8px] surface-raised font-mono-num text-[13px] text-center outline-none"
+                className="w-full h-10 px-2 rounded-[8px] surface-raised font-mono-num text-[16px] sm:text-[13px] text-center outline-none"
               />
             </label>
           ))}
+        </div>
+      </section>
+
+      {/* Share Invite Link with Gym Buddy + Phase Toggle */}
+      <section className="surface-card rounded-[16px] p-4 space-y-3">
+        <div className="space-y-1">
+          <h2 className="text-[15px] font-medium">
+            {t('settings.shareSection')}
+          </h2>
+          <p className="text-[12px] text-[var(--text-secondary)]">
+            {t('settings.shareHint')}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void handleShareInvite()}
+            className="h-10 px-3.5 rounded-[10px] btn-accent text-[13px] font-semibold inline-flex items-center gap-2"
+          >
+            <Share2 size={15} strokeWidth={1.75} />
+            <span>{t('settings.shareBtn')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyInvite()}
+            className="h-10 px-3.5 rounded-[10px] surface-raised text-[13px] font-medium inline-flex items-center gap-2"
+          >
+            {copiedLinkNotice ? (
+              <Check size={15} className="text-[var(--positive)]" />
+            ) : (
+              <Copy size={15} strokeWidth={1.5} />
+            )}
+            <span>
+              {copiedLinkNotice
+                ? t('settings.copiedLink')
+                : t('settings.copyLinkBtn')}
+            </span>
+          </button>
+        </div>
+
+        <div className="pt-2 border-t hairline-border space-y-2">
+          <div className="text-[13px] font-medium text-[var(--text-secondary)]">
+            {t('onboarding.phaseLabel')}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {(['foundation', 'build'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => void setTrainingPhase(p)}
+                className={`h-10 px-3 rounded-[9px] border text-[12px] font-medium ${
+                  (profile.phase ?? 'foundation') === p
+                    ? 'bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--accent)]'
+                    : 'surface-raised text-[var(--text-secondary)]'
+                }`}
+              >
+                {p === 'foundation'
+                  ? t('today.phaseFoundationShort')
+                  : t('today.phaseBuildShort')}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Optional Local Gemini Vision Key */}
+      <section className="surface-card rounded-[16px] p-4 space-y-2.5">
+        <div className="flex items-center gap-2 text-[15px] font-medium">
+          <KeyRound size={16} className="text-[var(--accent)]" />
+          <span>{t('nutrition.visionKeyTitle')}</span>
+        </div>
+        <p className="text-[12px] text-[var(--text-secondary)]">
+          {t('nutrition.visionKeyDesc')}
+        </p>
+        <div className="flex gap-2">
+          <input
+            type="password"
+            dir="ltr"
+            value={geminiKeyInput}
+            onChange={(e) => setGeminiKeyInput(e.target.value)}
+            placeholder="Gemini API key"
+            className="flex-1 min-w-0 h-10 px-3 rounded-[8px] surface-raised text-[16px] sm:text-[13px] outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleSaveGeminiKey}
+            className="h-10 px-3.5 rounded-[8px] btn-accent text-[13px] font-semibold"
+          >
+            {keySavedNotice ? t('settings.savedToast') : t('today.saveWeight')}
+          </button>
         </div>
       </section>
 

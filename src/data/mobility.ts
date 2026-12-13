@@ -2,6 +2,7 @@ import type {
   CardioFinisher,
   DayType,
   MobilityStretch,
+  WarmupDrill,
   WarmupPlan,
 } from '../domain/types';
 
@@ -283,3 +284,54 @@ export const DAY_STRETCHES: Record<DayType, MobilityStretch[]> = {
   lower_a: LOWER_STRETCHES,
   lower_b: LOWER_STRETCHES,
 };
+
+export const DESK_POSTURE_RESET: WarmupDrill[] = [
+  {
+    id: 'desk_chest_opener',
+    name: { ar: 'فتح الصدر وتفكيك الكتف المدوّر', en: 'Chest & Front Delt Opener' },
+    prescription: { ar: '45 ثانية', en: '45 sec hold' },
+    durationSec: 45,
+    gif: './stretches/chest_stretch/demo.gif',
+    thumb: './stretches/chest_stretch/thumb.webp',
+    cue: {
+      ar: 'افرد صدرك واسحب لوحي الكتف للخلف وتحت مع تنفس عميق لتفكيك انحناء قعدة المكتب.',
+      en: 'Open chest wide and draw shoulder blades back and down while breathing deeply.',
+    },
+  },
+  {
+    id: 'desk_thoracic_lat',
+    name: { ar: 'فرد العمود الفقري العلوي والمجنص', en: 'Thoracic & Lat Extension' },
+    prescription: { ar: '45 ثانية', en: '45 sec hold' },
+    durationSec: 45,
+    gif: './stretches/lat_stretch/demo.gif',
+    thumb: './stretches/lat_stretch/thumb.webp',
+    cue: {
+      ar: 'اسند إيديك على بنش أو كرسي وانزل بصدرك لتحت مع زفير طويل لفرد تقوّس أعلى الظهر.',
+      en: 'Rest hands on a bench or desk and sink chest downward on slow exhales to extend upper back.',
+    },
+  },
+  {
+    id: 'desk_scapular_reset',
+    name: { ar: 'تنشيط لوح الكتف وفرد الرقبة', en: 'Scapular Control & Neck Reset' },
+    prescription: { ar: '45 ثانية (12 عدة)', en: '45 sec (12 slow reps)' },
+    durationSec: 45,
+    gif: './warmups/scapular_pushup/demo.gif',
+    thumb: './warmups/scapular_pushup/thumb.webp',
+    cue: {
+      ar: 'كوعيك مفرودين واسحب الكتفين بعيد عن ودانك مع شد الدقن للخلف برفق بدون رفع الرأس.',
+      en: 'Keep elbows straight, pull shoulders away from ears, and gently tuck chin back.',
+    },
+  },
+  {
+    id: 'desk_pelvic_core',
+    name: { ar: 'تثبيت الحوض والكور العميق', en: 'Deep Core & Pelvic Alignment' },
+    prescription: { ar: '60 ثانية', en: '60 sec controlled' },
+    durationSec: 60,
+    gif: './exercises/dead_bug/demo.gif',
+    thumb: './exercises/dead_bug/thumb.webp',
+    cue: {
+      ar: 'الزق أسفل ضهرك في الأرض وبدّل الرجلين ببطء مع زفير كامل لحماية القطنية.',
+      en: 'Press lower back gently into the floor and alternate limbs slowly with full exhales.',
+    },
+  },
+];

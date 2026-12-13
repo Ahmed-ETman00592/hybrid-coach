@@ -44,7 +44,7 @@ export function ExerciseThumb({
 
   return (
     <div
-      className={`${dims} overflow-hidden bg-[#f4f4f5] border hairline-border shrink-0 relative`}
+      className={`${dims} overflow-hidden media-stage shrink-0 relative`}
     >
       <img
         src={imgSrc}
@@ -106,8 +106,8 @@ export function ExerciseTechniquePanel({
         </button>
       </div>
 
-      {/* Neutral Clean Stage for 3D Anatomical GIF */}
-      <div className="rounded-[12px] overflow-hidden bg-[#f4f4f5] border hairline-border flex items-center justify-center">
+      {/* Neutral Cool-Slate Studio Stage for 3D Anatomical GIF */}
+      <div className="rounded-[12px] overflow-hidden media-stage flex items-center justify-center">
         <img
           src={animate ? exercise.gif : exercise.thumb}
           alt={exercise.name[lang]}

@@ -4,6 +4,7 @@ import {
   DAY_CARDIO_FINISHER,
   DAY_RAMP_WARMUP,
   DAY_STRETCHES,
+  DESK_POSTURE_RESET,
 } from '../../data/mobility';
 import {
   DEFAULT_GYM_PROFILE,
@@ -13,7 +14,9 @@ import {
 import {
   analyzeBreakStatus,
   applyReadinessAdjustment,
+  applySetUpdateWithCascade,
   computeExerciseProgress,
+  computeMuscleRecoveryAndBalance,
   computeRampUpSets,
   computeSessionVolumeKg,
   evaluateDoubleProgression,
@@ -27,11 +30,17 @@ import {
   selectExerciseForSlot,
 } from '../coach';
 import {
+  estimateVisualMeal,
+  parseEgyptianMealText,
+} from '../mealParser';
+import {
   calculateBmr,
   calculateEstimated1RM,
   calculateNutritionTargets,
   calculateSevenDayAverage,
   calculateTdee,
+  computeMetabolicCalibration,
+  suggestGapCloserMeals,
 } from '../nutrition';
 import type {
   BodyWeightLog,
@@ -161,9 +170,9 @@ describe('4-Day Upper/Lower Cycle, Equipment Filtering & RAMP Helpers', () => {
       sessions: [],
     });
 
-    expect(ua.length).toBe(8);
+    expect(ua.length).toBe(9);
     expect(la.length).toBe(7);
-    expect(ub.length).toBe(8);
+    expect(ub.length).toBe(9);
     expect(lb.length).toBe(7);
 
     const sumSets = (plan: typeof ua) =>
@@ -171,12 +180,78 @@ describe('4-Day Upper/Lower Cycle, Equipment Filtering & RAMP Helpers', () => {
     expect(sumSets(ua)).toBe(25);
     expect(sumSets(la)).toBe(22);
     expect(sumSets(ub)).toBe(24);
-    expect(sumSets(lb)).toBe(23);
+    expect(sumSets(lb)).toBe(22);
 
     expect(ua[0].exercise.id).toBe('chest_press_machine');
+    expect(ua.some((item) => item.exercise.id === 'face_pull')).toBe(true);
+    expect(ua.some((item) => item.exercise.id === 'dead_bug')).toBe(true);
     expect(la[0].exercise.id).toBe('leg_press');
     expect(ub[0].exercise.id).toBe('hammer_incline_press');
+    expect(ub.some((item) => item.exercise.id === 'straight_arm_pulldown')).toBe(true);
     expect(lb[0].exercise.id).toBe('dumbbell_rdl');
+    expect(lb.some((item) => item.exercise.id === 'dumbbell_split_squat')).toBe(true);
+    expect(lb.some((item) => item.exercise.id === 'lying_leg_curl')).toBe(true);
+
+    // Foundation phase trims junk volume and defers isolated forearm work
+    const fUa = generateWorkoutPlan({
+      dayType: 'upper_a',
+      slots: PROGRAM_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [],
+      phase: 'foundation',
+    });
+    const fLa = generateWorkoutPlan({
+      dayType: 'lower_a',
+      slots: PROGRAM_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [],
+      phase: 'foundation',
+    });
+    const fUb = generateWorkoutPlan({
+      dayType: 'upper_b',
+      slots: PROGRAM_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [],
+      phase: 'foundation',
+    });
+    const fLb = generateWorkoutPlan({
+      dayType: 'lower_b',
+      slots: PROGRAM_SLOTS,
+      gym: DEFAULT_GYM_PROFILE,
+      ladders: DEFAULT_LADDERS,
+      exercises: EXERCISES,
+      sessions: [],
+      phase: 'foundation',
+    });
+    expect(sumSets(fUa)).toBe(20);
+    expect(sumSets(fLa)).toBe(16);
+    expect(sumSets(fUb)).toBe(19);
+    expect(sumSets(fLb)).toBe(16);
+    expect(fUa.some((i) => i.exercise.id === 'pec_deck_fly')).toBe(true);
+    expect(fLa.some((i) => i.slot.id === 'la_forearm')).toBe(false);
+    expect(fLb.some((i) => i.slot.id === 'lb_forearm')).toBe(false);
+
+    // Every single slot across all 4 days must offer >= 2 FITGYM alternatives
+    for (const dayPlan of [ua, la, ub, lb]) {
+      for (const item of dayPlan) {
+        const alts = getSwapAlternatives(
+          item.exercise,
+          DEFAULT_GYM_PROFILE,
+          EXERCISES,
+          item.slot.candidateIds,
+        );
+        expect(
+          alts.length,
+          `Slot ${item.slot.id} (${item.exercise.id}) needs >= 2 alternatives`,
+        ).toBeGreaterThanOrEqual(2);
+      }
+    }
   });
 
   it('returns available same-pattern alternatives for Machine Busy swap and bodyweight fallback', () => {
@@ -405,7 +480,7 @@ describe('Pure Weight + Reps Double Progression Engine', () => {
       sessions: [prevLatest, prevOlder],
     });
 
-    expect(plan.length).toBe(8);
+    expect(plan.length).toBe(9);
     expect(plan[0].recommendation.action).toBe('increase_weight');
     expect(plan[0].prefillSets[0].weightKg).toBe(50);
 
@@ -472,7 +547,7 @@ describe('Pure Weight + Reps Double Progression Engine', () => {
 
 describe('Exercise, RAMP Warm-Up, Cardio & Mobility Catalog Integrity', () => {
   it('ensures every exercise, RAMP warmup, cardio finisher, and stretch is complete', () => {
-    expect(EXERCISES.length).toBe(56);
+    expect(EXERCISES.length).toBe(65);
 
     for (const ex of EXERCISES) {
       expect(ex.gif).toMatch(/\.gif$/);
@@ -501,5 +576,136 @@ describe('Exercise, RAMP Warm-Up, Cardio & Mobility Catalog Integrity', () => {
       expect(cardio.durationMin).toBeGreaterThanOrEqual(5);
       expect(DAY_STRETCHES[day].length).toBe(4);
     }
+
+    expect(DESK_POSTURE_RESET.length).toBe(4);
+  });
+});
+
+describe('Smart Egyptian Nutrition NLP, Calibration & 72h Muscle Recovery', () => {
+  it('parses natural Egyptian sentences without breaking words starting with و', () => {
+    const res1 = parseEgyptianMealText(
+      'طبق كشري وسط وبيضتين مسلوقين وشاي بمعلقتين سكر',
+      'ar',
+    );
+    expect(res1.items.length).toBe(3);
+    expect(res1.items.some((i) => i.foodId === 'koshary_box' && i.quantity === 1)).toBe(true);
+    expect(res1.items.some((i) => i.foodId === 'boiled_egg' && i.quantity === 2)).toBe(true);
+    expect(res1.items.some((i) => i.foodId === 'sugar_spoon' && i.quantity === 2)).toBe(true);
+
+    const res2 = parseEgyptianMealText(
+      '6 معالق رز وربع فرخة مشوية و10 صوابع محشي ورق عنب',
+      'ar',
+    );
+    expect(res2.items.some((i) => i.foodId === 'rice_spoon' && i.quantity === 6)).toBe(true);
+    expect(
+      res2.items.some((i) => i.foodId === 'grilled_chicken_quarter' && i.quantity === 1),
+    ).toBe(true);
+    expect(res2.items.some((i) => i.foodId === 'mahshi_grape' && i.quantity === 10)).toBe(true);
+    expect(res2.totalCalories).toBe(192 + 260 + 420);
+    expect(res2.totalProteinG).toBeGreaterThan(50);
+
+    const vis = estimateVisualMeal({
+      proteinLevel: 2,
+      carbLevel: 2,
+      fatStyle: 'home',
+      lang: 'ar',
+    });
+    expect(vis.proteinG).toBe(30);
+    expect(vis.calories).toBeGreaterThan(400);
+  });
+
+  it('suggests gap-closer Egyptian dinners and calibrates TDEE from trend', () => {
+    const suggestions = suggestGapCloserMeals(450, 35, 'ar');
+    expect(suggestions.length).toBe(3);
+    expect(suggestions[0].proteinG).toBeGreaterThan(20);
+
+    const logs = [
+      { id: '1', dateIso: '2026-12-01', proteinGrams: 130, caloriesOnTrack: true, caloriesEstimated: 2200 },
+      { id: '2', dateIso: '2026-12-03', proteinGrams: 135, caloriesOnTrack: true, caloriesEstimated: 2200 },
+      { id: '3', dateIso: '2026-12-05', proteinGrams: 140, caloriesOnTrack: true, caloriesEstimated: 2200 },
+      { id: '4', dateIso: '2026-12-07', proteinGrams: 125, caloriesOnTrack: true, caloriesEstimated: 2200 },
+      { id: '5', dateIso: '2026-12-09', proteinGrams: 130, caloriesOnTrack: true, caloriesEstimated: 2200 },
+    ];
+    const weights = [
+      { id: '1', dateIso: '2026-12-01', weightKg: 74.2 },
+      { id: '2', dateIso: '2026-12-04', weightKg: 74.1 },
+      { id: '3', dateIso: '2026-12-07', weightKg: 74.0 },
+      { id: '4', dateIso: '2026-12-10', weightKg: 74.0 },
+    ];
+    const cal = computeMetabolicCalibration({
+      proteinLogs: logs,
+      bodyWeights: weights,
+      targetCalories: 2200,
+      goal: 'recomp',
+      asOfDateIso: '2026-12-10',
+    });
+    expect(cal.status).toBe('on_track');
+    expect(cal.estimatedTdee).toBeGreaterThan(2000);
+  });
+
+  it('computes 72h muscle recovery heatmap & 2-on/1-off rest recommendation', () => {
+    const s1: WorkoutSession = {
+      id: 's1',
+      dateIso: '2026-12-08',
+      startedAt: '2026-12-08T18:00:00Z',
+      completedAt: '2026-12-08T19:00:00Z',
+      dayType: 'upper_a',
+      totalVolumeKg: 1000,
+      exercises: [
+        {
+          slotId: 'ua_back_1',
+          exerciseId: 'lat_pulldown',
+          trackingType: 'weight_reps',
+          sets: [{ setNumber: 1, weightKg: 45, reps: 10, rpe: 8, completed: true }],
+        },
+        {
+          slotId: 'ua_core',
+          exerciseId: 'dead_bug',
+          trackingType: 'bodyweight_reps',
+          sets: [{ setNumber: 1, reps: 12, rpe: 7, completed: true }],
+        },
+      ],
+    };
+    const s2: WorkoutSession = {
+      ...s1,
+      id: 's2',
+      dateIso: '2026-12-09',
+      completedAt: '2026-12-09T19:00:00Z',
+      dayType: 'lower_a',
+    };
+
+    const brk = analyzeBreakStatus([s2, s1], '2026-12-10', 4);
+    expect(brk.status).toBe('rest_recommended');
+
+    const rec = computeMuscleRecoveryAndBalance(
+      [s2, s1],
+      EXERCISES,
+      '2026-12-10T10:00:00Z',
+    );
+    expect(rec.regionStatus.lats.state).toBe('fatigued');
+    expect(rec.regionStatus.quads.state).toBe('fresh');
+    expect(rec.coreSets7d).toBe(2);
+  });
+
+  it('cascades weight updates from an uncompleted set to subsequent matching/zero sets only', () => {
+    const initialSets = [
+      { setNumber: 1, weightKg: 0, reps: 10, rpe: 8, completed: false },
+      { setNumber: 2, weightKg: 0, reps: 10, rpe: 8, completed: false },
+      { setNumber: 3, weightKg: 0, reps: 10, rpe: 8, completed: false },
+      { setNumber: 4, weightKg: 0, reps: 10, rpe: 8, completed: false },
+    ];
+    const step1 = applySetUpdateWithCascade(initialSets, 0, { weightKg: 40 });
+    expect(step1.map((s) => s.weightKg)).toEqual([40, 40, 40, 40]);
+
+    const withDoneAndCustom = [
+      { ...step1[0], completed: true },
+      step1[1],
+      step1[2],
+      { ...step1[3], weightKg: 50 },
+    ];
+    const step2 = applySetUpdateWithCascade(withDoneAndCustom, 1, {
+      weightKg: 45,
+    });
+    expect(step2.map((s) => s.weightKg)).toEqual([40, 45, 45, 50]);
   });
 });

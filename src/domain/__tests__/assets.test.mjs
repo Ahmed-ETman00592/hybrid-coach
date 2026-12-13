@@ -6,6 +6,7 @@ import {
   DAY_CARDIO_FINISHER,
   DAY_RAMP_WARMUP,
   DAY_STRETCHES,
+  DESK_POSTURE_RESET,
 } from '../../data/mobility';
 
 describe('Offline Exercise & Stretch Media on Disk', () => {
@@ -57,6 +58,15 @@ describe('Offline Exercise & Stretch Media on Disk', () => {
         expect(fs.existsSync(thumbAbs), `Missing warmup thumb: ${thumbAbs}`).toBe(true);
         expect(fs.statSync(thumbAbs).size, `Too small warmup thumb: ${thumbAbs}`).toBeGreaterThan(2000);
       }
+    }
+
+    for (const drill of DESK_POSTURE_RESET) {
+      const gifAbs = path.join(publicDir, drill.gif.replace(/^\.\//, ''));
+      const thumbAbs = path.join(publicDir, drill.thumb.replace(/^\.\//, ''));
+      expect(fs.existsSync(gifAbs), `Missing posture gif: ${gifAbs}`).toBe(true);
+      expect(fs.statSync(gifAbs).size, `Too small posture gif: ${gifAbs}`).toBeGreaterThan(10000);
+      expect(fs.existsSync(thumbAbs), `Missing posture thumb: ${thumbAbs}`).toBe(true);
+      expect(fs.statSync(thumbAbs).size, `Too small posture thumb: ${thumbAbs}`).toBeGreaterThan(2000);
     }
   });
 });

@@ -179,6 +179,8 @@ export interface ProgramSlot {
   ladderId?: LadderId;
   candidateIds: string[];
   sets: number;
+  foundationSets?: number;
+  minPhase?: 'build';
   repRange?: [number, number];
   timeTargetSec?: number;
   restSeconds: number;
@@ -196,6 +198,7 @@ export interface GymProfile {
   equipment: EquipmentId[];
   increments: EquipmentIncrements;
   preferredSlotExercises?: Record<string, string>;
+  gymProfileVersion?: number;
   updatedAt: string;
 }
 
@@ -276,11 +279,45 @@ export interface BodyWeightLog {
   weightKg: number;
 }
 
+export interface LoggedMealEntry {
+  id: string;
+  label: string;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  createdAt: string;
+  source: 'nlp' | 'visual' | 'vision' | 'quick';
+}
+
 export interface ProteinLog {
   id: string;
   dateIso: string;
   proteinGrams: number;
   caloriesOnTrack: boolean;
+  caloriesEstimated?: number;
+  carbsGrams?: number;
+  fatGrams?: number;
+  waterLiters?: number;
+  meals?: LoggedMealEntry[];
+}
+
+export type MuscleRecoveryState = 'fresh' | 'recovering' | 'fatigued';
+
+export interface MuscleRegionStatus {
+  state: MuscleRecoveryState;
+  hoursSince: number | null;
+  weeklySets: number;
+}
+
+export interface MuscleRecoverySummary {
+  regionStatus: Record<MuscleRegion, MuscleRegionStatus>;
+  pullSets7d: number;
+  pushSets7d: number;
+  postureSets7d: number;
+  coreSets7d: number;
+  pullToPushRatio: number;
+  balanceStatus: 'optimal' | 'push_heavy' | 'needs_core' | 'no_data';
 }
 
 export interface NutritionTargets {

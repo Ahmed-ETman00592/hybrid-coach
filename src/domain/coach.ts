@@ -13,9 +13,14 @@ import type {
   GymProfile,
   LadderId,
   LadderState,
+  MuscleRecoveryState,
+  MuscleRecoverySummary,
+  MuscleRegion,
+  MuscleRegionStatus,
   PlannedSlotExercise,
   ProgramSlot,
   SetLog,
+  UserProfile,
   VacationState,
   WorkoutSession,
 } from './types';
@@ -446,9 +451,15 @@ export function generateWorkoutPlan(params: {
   sessions: WorkoutSession[];
   readinessScore?: number;
   breakAnalysis?: BreakAnalysis;
+  phase?: UserProfile['phase'];
 }): PlannedSlotExercise[] {
   const normalizedDay = normalizeDayType(params.dayType);
-  const daySlots = params.slots.filter((s) => s.dayType === normalizedDay);
+  const activePhase = params.phase ?? 'build';
+  const daySlots = params.slots.filter(
+    (s) =>
+      s.dayType === normalizedDay &&
+      !(activePhase === 'foundation' && s.minPhase === 'build'),
+  );
 
   return daySlots.map((slot) => {
     const exercise = selectExerciseForSlot(
@@ -479,13 +490,20 @@ export function generateWorkoutPlan(params: {
       );
     }
 
+    const baseSets =
+      activePhase === 'foundation'
+        ? (slot.foundationSets ?? slot.sets)
+        : slot.sets;
     const readinessAdj = applyReadinessAdjustment(
-      slot.sets,
+      baseSets,
       params.readinessScore,
     );
-    const readinessDrop = slot.sets - readinessAdj.targetSets;
+    const readinessDrop = baseSets - readinessAdj.targetSets;
     const breakDrop = params.breakAnalysis?.setReduction ?? 0;
-    const targetSets = Math.max(2, slot.sets - Math.max(readinessDrop, breakDrop));
+    const targetSets = Math.max(
+      2,
+      baseSets - Math.max(readinessDrop, breakDrop),
+    );
     const maxRpe = Math.min(
       readinessAdj.maxRpe,
       params.breakAnalysis?.maxRpeCap ?? 9,
@@ -722,7 +740,7 @@ export function analyzeBreakStatus(
     };
   }
 
-  const streakThreshold = daysPerWeek <= 3 ? 2 : 3;
+  const streakThreshold = daysPerWeek <= 4 ? 2 : 3;
   if (daysSinceLast === 1 && consecutiveTrainingDays >= streakThreshold) {
     return {
       status: 'rest_recommended',
@@ -836,4 +854,170 @@ export function computeExerciseProgress(
   }
 
   return series.sort((a, b) => b.points.length - a.points.length);
+}
+
+const ALL_MUSCLE_REGIONS: MuscleRegion[] = [
+  'chest',
+  'shoulders',
+  'triceps',
+  'lats',
+  'upper_back',
+  'biceps',
+  'quads',
+  'hamstrings',
+  'glutes',
+  'calves',
+  'abs',
+  'obliques',
+  'lower_back',
+  'forearms',
+];
+
+export function computeMuscleRecoveryAndBalance(
+  sessions: WorkoutSession[],
+  exercises: Exercise[],
+  nowIso = new Date().toISOString(),
+): MuscleRecoverySummary {
+  const byId = new Map(exercises.map((ex) => [ex.id, ex]));
+  const parsedNow = Date.parse(nowIso);
+  const nowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+
+  const regionStatus = {} as Record<MuscleRegion, MuscleRegionStatus>;
+  for (const region of ALL_MUSCLE_REGIONS) {
+    regionStatus[region] = { state: 'fresh', hoursSince: null, weeklySets: 0 };
+  }
+
+  let pullSets7d = 0;
+  let pushSets7d = 0;
+  let postureSets7d = 0;
+  let coreSets7d = 0;
+
+  for (const session of sessions) {
+    const completedMs = Date.parse(session.completedAt);
+    const hoursSince = Number.isFinite(completedMs)
+      ? Math.max(0, Math.round((nowMs - completedMs) / (1000 * 60 * 60)))
+      : null;
+    const inLast7d =
+      Number.isFinite(completedMs) && nowMs - completedMs <= sevenDaysMs;
+
+    for (const exLog of session.exercises) {
+      const doneSetsCount = exLog.sets.filter((s) => s.completed).length;
+      if (doneSetsCount === 0) continue;
+      const ex = byId.get(exLog.exerciseId);
+      if (!ex) continue;
+
+      for (const region of ex.muscleRegions) {
+        const entry = regionStatus[region];
+        if (hoursSince !== null) {
+          if (entry.hoursSince === null || hoursSince < entry.hoursSince) {
+            entry.hoursSince = hoursSince;
+          }
+        }
+        if (inLast7d) {
+          entry.weeklySets += doneSetsCount;
+        }
+      }
+
+      if (inLast7d) {
+        if (ex.dayGroup === 'pull') {
+          pullSets7d += doneSetsCount;
+        } else if (ex.dayGroup === 'push') {
+          pushSets7d += doneSetsCount;
+        } else if (ex.dayGroup === 'core') {
+          coreSets7d += doneSetsCount;
+        }
+        if (
+          ex.pattern === 'rear_delt' ||
+          ex.pattern === 'horizontal_pull' ||
+          ex.pattern === 'vertical_pull'
+        ) {
+          postureSets7d += doneSetsCount;
+        }
+      }
+    }
+  }
+
+  for (const region of ALL_MUSCLE_REGIONS) {
+    const h = regionStatus[region].hoursSince;
+    let state: MuscleRecoveryState = 'fresh';
+    if (h !== null) {
+      if (h < 28) state = 'fatigued';
+      else if (h <= 56) state = 'recovering';
+    }
+    regionStatus[region].state = state;
+  }
+
+  const total7d = pullSets7d + pushSets7d + coreSets7d;
+  const pullToPushRatio =
+    pushSets7d > 0
+      ? Math.round((pullSets7d / pushSets7d) * 100) / 100
+      : pullSets7d > 0
+        ? 1.5
+        : 0;
+
+  let balanceStatus: MuscleRecoverySummary['balanceStatus'] = 'optimal';
+  if (total7d === 0) {
+    balanceStatus = 'no_data';
+  } else if (pushSets7d > 0 && pullToPushRatio < 0.9) {
+    balanceStatus = 'push_heavy';
+  } else if (coreSets7d < 3 && pushSets7d + pullSets7d >= 6) {
+    balanceStatus = 'needs_core';
+  }
+
+  return {
+    regionStatus,
+    pullSets7d,
+    pushSets7d,
+    postureSets7d,
+    coreSets7d,
+    pullToPushRatio,
+    balanceStatus,
+  };
+}
+
+export function applySetUpdateWithCascade(
+  sets: SetLog[],
+  setIndex: number,
+  patch: Partial<SetLog>,
+): SetLog[] {
+  const target = sets[setIndex];
+  if (!target) return sets;
+
+  const canCascade = !target.completed;
+  const cascadeWeight =
+    canCascade &&
+    patch.weightKg !== undefined &&
+    patch.weightKg !== target.weightKg;
+  const cascadeAssist =
+    canCascade &&
+    patch.addedOrAssistedKg !== undefined &&
+    patch.addedOrAssistedKg !== target.addedOrAssistedKg;
+
+  return sets.map((s, idx) => {
+    if (idx === setIndex) {
+      return { ...s, ...patch };
+    }
+    if (idx > setIndex && !s.completed) {
+      let next = s;
+      if (
+        cascadeWeight &&
+        (s.weightKg === target.weightKg ||
+          s.weightKg === 0 ||
+          s.weightKg === undefined)
+      ) {
+        next = { ...next, weightKg: patch.weightKg };
+      }
+      if (
+        cascadeAssist &&
+        (s.addedOrAssistedKg === target.addedOrAssistedKg ||
+          s.addedOrAssistedKg === 0 ||
+          s.addedOrAssistedKg === undefined)
+      ) {
+        next = { ...next, addedOrAssistedKg: patch.addedOrAssistedKg };
+      }
+      return next;
+    }
+    return s;
+  });
 }

@@ -39,9 +39,26 @@ export async function loadAppState(): Promise<{
       db.proteinLogs.orderBy('dateIso').toArray(),
     ]);
 
+  let resolvedGym: GymProfile =
+    gym ?? { ...DEFAULT_GYM_PROFILE, updatedAt: new Date().toISOString() };
+
+  // Upgrade legacy v0.3/v1.0 gym profiles so FITGYM machines & alternatives are available
+  if (gym && (gym.gymProfileVersion ?? 0) < (DEFAULT_GYM_PROFILE.gymProfileVersion ?? 2)) {
+    const mergedEquipment = Array.from(
+      new Set([...DEFAULT_GYM_PROFILE.equipment, ...gym.equipment]),
+    );
+    resolvedGym = {
+      ...gym,
+      equipment: mergedEquipment,
+      gymProfileVersion: DEFAULT_GYM_PROFILE.gymProfileVersion ?? 2,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveGymRecord(resolvedGym);
+  }
+
   return {
     profile: profile ?? null,
-    gym: gym ?? { ...DEFAULT_GYM_PROFILE, updatedAt: new Date().toISOString() },
+    gym: resolvedGym,
     ladders: ladderDoc?.state ?? { ...DEFAULT_LADDERS },
     sessions,
     bodyWeights,

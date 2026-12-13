@@ -1,6 +1,8 @@
 import {
+  ArrowLeft,
   ArrowLeftRight,
   Check,
+  ChevronDown,
   Clock,
   Film,
   Flame,
@@ -9,11 +11,13 @@ import {
   Pause,
   Play,
   Plus,
+  Share2,
+  ShieldCheck,
   SkipForward,
-  Sparkles,
   Square,
   Timer,
   Trash2,
+  Wind,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +30,7 @@ import {
   DAY_RAMP_WARMUP,
   DAY_STRETCHES,
 } from '../../data/mobility';
+import { DAY_SEQUENCE } from '../../data/program';
 import {
   computeRampUpSets,
   computeSessionVolumeKg,
@@ -40,6 +45,65 @@ import {
   ExerciseThumb,
 } from '../../ui/ExerciseVisual';
 import { PatternGlyph } from '../../ui/PatternGlyph';
+
+const CHECKLIST_PREFIX = 'hc_workout_checklist_v1_';
+
+interface WorkoutChecklistState {
+  raiseDone: boolean;
+  mobilizeChecks: Record<string, boolean>;
+  potentiateDone: boolean;
+  cardioDone: boolean;
+  stretchChecks: Record<string, boolean>;
+}
+
+const EMPTY_CHECKLIST: WorkoutChecklistState = {
+  raiseDone: false,
+  mobilizeChecks: {},
+  potentiateDone: false,
+  cardioDone: false,
+  stretchChecks: {},
+};
+
+function loadWorkoutChecklist(draftId?: string): WorkoutChecklistState {
+  if (typeof window === 'undefined' || !draftId) return EMPTY_CHECKLIST;
+  try {
+    const raw = window.localStorage.getItem(`${CHECKLIST_PREFIX}${draftId}`);
+    if (!raw) return EMPTY_CHECKLIST;
+    const parsed = JSON.parse(raw) as Partial<WorkoutChecklistState>;
+    return {
+      raiseDone: Boolean(parsed.raiseDone),
+      mobilizeChecks:
+        parsed.mobilizeChecks && typeof parsed.mobilizeChecks === 'object'
+          ? parsed.mobilizeChecks
+          : {},
+      potentiateDone: Boolean(parsed.potentiateDone),
+      cardioDone: Boolean(parsed.cardioDone),
+      stretchChecks:
+        parsed.stretchChecks && typeof parsed.stretchChecks === 'object'
+          ? parsed.stretchChecks
+          : {},
+    };
+  } catch {
+    return EMPTY_CHECKLIST;
+  }
+}
+
+function clearWorkoutChecklist(draftId?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (draftId) {
+      window.localStorage.removeItem(`${CHECKLIST_PREFIX}${draftId}`);
+    }
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const k = window.localStorage.key(i);
+      if (k?.startsWith(CHECKLIST_PREFIX) && k !== `${CHECKLIST_PREFIX}${draftId ?? ''}`) {
+        window.localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function formatElapsed(startedAtIso: string, nowMs: number): string {
   const startMs = Date.parse(startedAtIso);
@@ -61,6 +125,7 @@ export function WorkoutPage() {
     activeDraft,
     getLastSessionSummaryForExercise,
     startWorkout,
+    switchActiveWorkoutDay,
     startRestTimer,
     updateDraftSet,
     addDraftSet,
@@ -74,16 +139,23 @@ export function WorkoutPage() {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeView, setActiveView] = useState<string>('auto');
+  const [showDaySwitch, setShowDaySwitch] = useState(false);
   const [techniqueOpen, setTechniqueOpen] = useState(false);
-  const [raiseDone, setRaiseDone] = useState(false);
-  const [mobilizeChecks, setMobilizeChecks] = useState<Record<string, boolean>>(
-    {},
+  const [raiseDone, setRaiseDone] = useState(
+    () => loadWorkoutChecklist(activeDraft?.id).raiseDone,
   );
-  const [potentiateDone, setPotentiateDone] = useState(false);
+  const [mobilizeChecks, setMobilizeChecks] = useState<Record<string, boolean>>(
+    () => loadWorkoutChecklist(activeDraft?.id).mobilizeChecks,
+  );
+  const [potentiateDone, setPotentiateDone] = useState(
+    () => loadWorkoutChecklist(activeDraft?.id).potentiateDone,
+  );
   const [frozenMedia, setFrozenMedia] = useState<Record<string, boolean>>({});
-  const [cardioDone, setCardioDone] = useState(false);
+  const [cardioDone, setCardioDone] = useState(
+    () => loadWorkoutChecklist(activeDraft?.id).cardioDone,
+  );
   const [stretchChecks, setStretchChecks] = useState<Record<string, boolean>>(
-    {},
+    () => loadWorkoutChecklist(activeDraft?.id).stretchChecks,
   );
   const [busyTarget, setBusyTarget] = useState<PlannedSlotExercise | null>(
     null,
@@ -108,6 +180,44 @@ export function WorkoutPage() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    const id = activeDraft?.id;
+    const saved = loadWorkoutChecklist(id);
+    setRaiseDone(saved.raiseDone);
+    setMobilizeChecks(saved.mobilizeChecks);
+    setPotentiateDone(saved.potentiateDone);
+    setCardioDone(saved.cardioDone);
+    setStretchChecks(saved.stretchChecks);
+    clearWorkoutChecklist(id);
+  }, [activeDraft?.id]);
+
+  useEffect(() => {
+    const id = activeDraft?.id;
+    if (typeof window === 'undefined' || !id) return;
+    try {
+      const payload: WorkoutChecklistState = {
+        raiseDone,
+        mobilizeChecks,
+        potentiateDone,
+        cardioDone,
+        stretchChecks,
+      };
+      window.localStorage.setItem(
+        `${CHECKLIST_PREFIX}${id}`,
+        JSON.stringify(payload),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    activeDraft?.id,
+    raiseDone,
+    mobilizeChecks,
+    potentiateDone,
+    cardioDone,
+    stretchChecks,
+  ]);
 
   useEffect(() => {
     if (!activeDraft) return;
@@ -138,9 +248,17 @@ export function WorkoutPage() {
       }
     };
 
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        void acquire();
+      }
+    };
+
     void acquire();
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (sentinel) {
         void sentinel.release().catch(() => {});
       }
@@ -215,17 +333,27 @@ export function WorkoutPage() {
             {t('today.nextWorkout')}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveView('auto');
-            startWorkout(nextDay);
-          }}
-          className="h-12 px-6 rounded-[10px] bg-[var(--accent)] text-[var(--accent-ink)] font-semibold text-[15px] inline-flex items-center gap-2"
-        >
-          <Play size={18} strokeWidth={1.75} />
-          <span>{t('today.startWorkout')}</span>
-        </button>
+        <div className="flex items-center justify-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="h-12 px-4 rounded-[10px] surface-raised text-[14px] font-medium inline-flex items-center gap-1.5"
+          >
+            <ArrowLeft size={16} strokeWidth={1.6} className="icon-directional" />
+            <span>{t('scada.backToControl')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('auto');
+              startWorkout(nextDay);
+            }}
+            className="h-12 px-6 rounded-[10px] bg-[var(--accent)] text-[var(--accent-ink)] font-semibold text-[15px] inline-flex items-center gap-2"
+          >
+            <Play size={18} strokeWidth={1.75} />
+            <span>{t('today.startWorkout')}</span>
+          </button>
+        </div>
       </div>
     );
   }
@@ -327,6 +455,7 @@ export function WorkoutPage() {
 
   const handleDiscard = () => {
     if (window.confirm(t('workout.confirmDiscard'))) {
+      clearWorkoutChecklist();
       discardWorkout();
       navigate('/');
     }
@@ -344,9 +473,115 @@ export function WorkoutPage() {
   const handleConfirmFinish = async () => {
     const res = await completeActiveWorkout();
     if (res) {
+      clearWorkoutChecklist();
       setShowSummary(false);
       navigate('/');
     }
+  };
+
+  const handleSelectWorkoutDay = (day: typeof safeDay) => {
+    setShowDaySwitch(false);
+    if (day === safeDay) return;
+    if (
+      completedSetsTotal > 0 &&
+      !window.confirm(t('today.confirmSwitchActiveDay'))
+    ) {
+      return;
+    }
+    setActiveView('auto');
+    void switchActiveWorkoutDay(day);
+  };
+
+  const handleShareWorkoutCard = async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 520;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText('HYBRID COACH · SWIMMER ATHLETE SYSTEM', 56, 78);
+
+    ctx.fillStyle = '#eef2f7';
+    ctx.font = 'bold 44px system-ui, sans-serif';
+    if (lang === 'ar') {
+      ctx.save();
+      ctx.direction = 'rtl';
+      ctx.textAlign = 'right';
+      ctx.fillText(t(`days.${safeDay}`), canvas.width - 56, 145);
+      ctx.restore();
+    } else {
+      ctx.fillText(t(`days.${safeDay}`), 56, 145);
+    }
+
+    ctx.fillStyle = '#9da7b8';
+    ctx.font = '24px system-ui, sans-serif';
+    const userLabel = profile?.name ? `${profile.name} · ` : '';
+    ctx.fillText(
+      `${userLabel}${new Date().toISOString().slice(0, 10)} · ${formatElapsed(activeDraft.startedAt, nowMs)}`,
+      56,
+      195,
+    );
+
+    const metrics = [
+      { label: t('workout.summarySets'), val: `${completedSetsTotal}` },
+      { label: t('workout.summaryVolume'), val: `${liveVolumeKg} kg` },
+      {
+        label: t('workout.warmupTab'),
+        val: warmupAllDone ? 'RAMP ✓' : `${warmupDoneCount}/${warmupTotalCount}`,
+      },
+    ];
+    metrics.forEach((m, i) => {
+      const bx = 56 + i * 268;
+      ctx.fillStyle = '#111620';
+      ctx.fillRect(bx, 240, 248, 130);
+      ctx.strokeStyle = 'rgba(238, 242, 247, 0.14)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx, 240, 248, 130);
+      ctx.fillStyle = '#9da7b8';
+      ctx.font = '20px system-ui, sans-serif';
+      ctx.fillText(m.label, bx + 20, 282);
+      ctx.fillStyle = i === 1 ? '#34d399' : '#38bdf8';
+      ctx.font = 'bold 38px monospace';
+      ctx.fillText(m.val, bx + 20, 340);
+    });
+
+    ctx.fillStyle = '#34d399';
+    ctx.font = '22px system-ui, sans-serif';
+    ctx.fillText('Strength · Posture · 360 Core · Mobility', 56, 445);
+
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const file = new File([blob], 'hybrid-coach-session.png', {
+        type: 'image/png',
+      });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: t('app.name'),
+            text: `${t(`days.${safeDay}`)} — ${completedSetsTotal} sets · ${liveVolumeKg} kg`,
+          });
+          return;
+        } catch {
+          // Fallback to PNG download
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `hybrid-coach-${safeDay}-${new Date().toISOString().slice(0, 10)}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }, 'image/png');
   };
 
   const liveVolumeKg = computeSessionVolumeKg(
@@ -367,45 +602,83 @@ export function WorkoutPage() {
   return (
     <div className="space-y-3.5">
       {/* Compact Header Bar */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
-            <span>{t(`days.${safeDay}`)}</span>
-            <span>·</span>
-            <span className="font-mono-num text-[var(--text-primary)] font-medium">
-              {formatElapsed(activeDraft.startedAt, nowMs)}
-            </span>
-            <span>·</span>
-            <span className="font-mono-num">
-              {completedSetsTotal}/{totalSetsCount}
-            </span>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
+              <button
+                type="button"
+                onClick={() => setShowDaySwitch((s) => !s)}
+                className="inline-flex items-center gap-1 text-[var(--accent)] font-medium hover:underline truncate"
+              >
+                <span className="truncate">{t(`days.${safeDay}`)}</span>
+                <ChevronDown size={13} strokeWidth={2} className="shrink-0" />
+              </button>
+              <span>·</span>
+              <span className="font-mono-num text-[var(--text-primary)] font-medium">
+                {formatElapsed(activeDraft.startedAt, nowMs)}
+              </span>
+              <span>·</span>
+              <span className="font-mono-num">
+                {completedSetsTotal}/{totalSetsCount}
+              </span>
+            </div>
+            <div className="mt-1.5 h-1.5 w-36 sm:w-48 rounded-full bg-[var(--bg-raised)] overflow-hidden">
+              <div
+                className="gauge-fill bg-[var(--accent)]"
+                style={{ transform: `scaleX(${progressPct / 100})` }}
+              />
+            </div>
           </div>
-          <div className="mt-1.5 h-1.5 w-36 sm:w-48 rounded-full bg-[var(--bg-raised)] overflow-hidden">
-            <div
-              className="h-full bg-[var(--accent)] transition-[width] duration-200"
-              style={{ width: `${progressPct}%` }}
-            />
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              title={t('scada.backToControl')}
+              aria-label={t('scada.backToControl')}
+              className="h-9 px-2.5 rounded-[9px] surface-raised text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 text-[12px] font-medium"
+            >
+              <ArrowLeft size={15} strokeWidth={1.6} className="icon-directional" />
+              <span className="hidden sm:inline">{t('scada.backToControl')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscard}
+              aria-label={t('workout.cancel')}
+              className="h-9 w-9 rounded-[9px] surface-raised text-[var(--text-secondary)] flex items-center justify-center"
+            >
+              <Trash2 size={16} strokeWidth={1.5} />
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenSummary}
+              className="h-9 px-3.5 rounded-[9px] btn-accent text-[13px] font-semibold flex items-center gap-1.5"
+            >
+              <Check size={16} strokeWidth={2} />
+              <span>{t('workout.finish')}</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleDiscard}
-            aria-label={t('workout.cancel')}
-            className="h-9 w-9 rounded-[9px] surface-raised text-[var(--text-secondary)] flex items-center justify-center"
-          >
-            <Trash2 size={16} strokeWidth={1.5} />
-          </button>
-          <button
-            type="button"
-            onClick={handleOpenSummary}
-            className="h-9 px-3.5 rounded-[9px] bg-[var(--accent)] text-[var(--accent-ink)] text-[13px] font-semibold flex items-center gap-1.5"
-          >
-            <Check size={16} strokeWidth={2} />
-            <span>{t('workout.finish')}</span>
-          </button>
-        </div>
+        {showDaySwitch && (
+          <div className="grid grid-cols-4 gap-1 bg-[var(--bg-deepest)] p-1 rounded-[10px] border hairline-border">
+            {DAY_SEQUENCE.map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => handleSelectWorkoutDay(d)}
+                className={`h-8 px-1.5 rounded-[7px] text-[12px] font-medium truncate ${
+                  safeDay === d
+                    ? 'bg-[var(--bg-raised)] text-[var(--accent)] border border-[var(--accent)]/45'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {t(`daysShort.${d}`)}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {saveWarning && (
@@ -472,7 +745,7 @@ export function WorkoutPage() {
                 : 'surface-raised text-[var(--text-secondary)]'
           }`}
         >
-          <Sparkles size={13} strokeWidth={1.75} />
+          <Wind size={13} strokeWidth={1.75} />
           <span>{t('workout.stretchesTab')}</span>
         </button>
       </div>
@@ -557,7 +830,7 @@ export function WorkoutPage() {
                 type="button"
                 onClick={() => toggleFrozenMedia('raise')}
                 title={t('workout.tapToToggleAnim')}
-                className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-[10px] overflow-hidden bg-[#f4f4f5] border hairline-border flex items-center justify-center shrink-0"
+                className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-[10px] overflow-hidden media-stage flex items-center justify-center shrink-0"
               >
                 <img
                   src={frozenMedia.raise ? rampPlan.raiseThumb : rampPlan.raiseGif}
@@ -635,7 +908,7 @@ export function WorkoutPage() {
                         type="button"
                         onClick={() => toggleFrozenMedia(drill.id)}
                         title={t('workout.tapToToggleAnim')}
-                        className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-[10px] overflow-hidden bg-[#f4f4f5] border hairline-border flex items-center justify-center shrink-0"
+                        className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-[10px] overflow-hidden media-stage flex items-center justify-center shrink-0"
                       >
                         <img
                           src={frozen ? drill.thumb : drill.gif}
@@ -697,7 +970,7 @@ export function WorkoutPage() {
                   type="button"
                   onClick={() => toggleFrozenMedia('potentiate')}
                   title={t('workout.tapToToggleAnim')}
-                  className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-[10px] overflow-hidden bg-[#f4f4f5] border hairline-border flex items-center justify-center shrink-0"
+                  className="relative w-24 h-20 sm:w-28 sm:h-24 rounded-[10px] overflow-hidden media-stage flex items-center justify-center shrink-0"
                 >
                   <img
                     src={frozenMedia.potentiate ? firstLift.exercise.thumb : firstLift.exercise.gif}
@@ -807,7 +1080,7 @@ export function WorkoutPage() {
                 type="button"
                 onClick={() => toggleFrozenMedia('cardio')}
                 title={t('workout.tapToToggleAnim')}
-                className="relative w-24 h-20 rounded-[10px] overflow-hidden bg-[#f4f4f5] border hairline-border flex items-center justify-center shrink-0"
+                className="relative w-24 h-20 rounded-[10px] overflow-hidden media-stage flex items-center justify-center shrink-0"
               >
                 <img
                   src={frozenMedia.cardio ? dayCardio.thumb : dayCardio.gif}
@@ -826,7 +1099,7 @@ export function WorkoutPage() {
 
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-[12px] text-[var(--positive)] font-semibold">
-              <Sparkles size={15} strokeWidth={1.75} />
+              <Wind size={15} strokeWidth={1.75} />
               <span>{t('workout.stretchesTitle')}</span>
             </div>
             <p className="text-[13px] text-[var(--text-secondary)]">
@@ -880,7 +1153,7 @@ export function WorkoutPage() {
                   </div>
 
                   <div className="grid grid-cols-[96px_1fr] gap-3 items-center">
-                    <div className="w-24 h-20 rounded-[10px] overflow-hidden bg-[#f4f4f5] border hairline-border flex items-center justify-center shrink-0">
+                    <div className="w-24 h-20 rounded-[10px] overflow-hidden media-stage flex items-center justify-center shrink-0">
                       <img
                         src={st.gif}
                         alt={st.name[lang]}
@@ -936,6 +1209,11 @@ export function WorkoutPage() {
                           +{activeItem.recommendation.deltaKg} kg
                         </span>
                       )}
+                    {(profile?.phase ?? 'foundation') === 'foundation' && (
+                      <span className="font-mono-num text-[11px] px-2 py-0.5 rounded-[6px] bg-[var(--accent)]/12 text-[var(--accent)]">
+                        RIR 2–3
+                      </span>
+                    )}
                   </div>
 
                   <h1 className="text-[18px] font-semibold leading-snug">
@@ -990,6 +1268,21 @@ export function WorkoutPage() {
               {/* Collapsible Animated 3D Technique Drawer */}
               {techniqueOpen && (
                 <ExerciseTechniquePanel exercise={ex} compact />
+              )}
+
+              {(ex.dayGroup === 'pull' || ex.dayGroup === 'core') && (
+                <div className="rounded-[10px] bg-[var(--accent)]/10 border border-[var(--accent)]/25 px-3 py-2 flex items-start gap-2 text-[12px] text-[var(--text-primary)]">
+                  <ShieldCheck
+                    size={15}
+                    strokeWidth={1.75}
+                    className="text-[var(--accent)] shrink-0 mt-0.5"
+                  />
+                  <span>
+                    {ex.dayGroup === 'pull'
+                      ? t('workout.pullAntiCheatBanner')
+                      : t('workout.coreBracingBanner')}
+                  </span>
+                </div>
               )}
 
               {ex.trackingType === 'assisted_or_weighted' && (
@@ -1061,6 +1354,7 @@ export function WorkoutPage() {
                               step="0.5"
                               inputMode="decimal"
                               value={set.weightKg ?? 0}
+                              onFocus={(e) => e.currentTarget.select()}
                               onChange={(e) =>
                                 updateDraftSet(activeItem.slot.id, idx, {
                                   weightKg: Math.max(
@@ -1069,7 +1363,7 @@ export function WorkoutPage() {
                                   ),
                                 })
                               }
-                              className="w-12 h-9 rounded-[7px] surface-raised font-mono-num text-[15px] text-center outline-none"
+                              className="w-12 h-9 rounded-[7px] surface-raised font-mono-num text-[16px] sm:text-[15px] text-center outline-none"
                             />
                             <button
                               type="button"
@@ -1106,13 +1400,14 @@ export function WorkoutPage() {
                               step="2.5"
                               inputMode="decimal"
                               value={set.addedOrAssistedKg ?? 0}
+                              onFocus={(e) => e.currentTarget.select()}
                               onChange={(e) =>
                                 updateDraftSet(activeItem.slot.id, idx, {
                                   addedOrAssistedKg:
                                     Number(e.target.value) || 0,
                                 })
                               }
-                              className="w-12 h-9 rounded-[7px] surface-raised font-mono-num text-[15px] text-center outline-none"
+                              className="w-12 h-9 rounded-[7px] surface-raised font-mono-num text-[16px] sm:text-[15px] text-center outline-none"
                             />
                             <button
                               type="button"
@@ -1186,6 +1481,7 @@ export function WorkoutPage() {
                               value={
                                 isHolding ? holdElapsedSec : (set.seconds ?? 35)
                               }
+                              onFocus={(e) => e.currentTarget.select()}
                               onChange={(e) =>
                                 updateDraftSet(activeItem.slot.id, idx, {
                                   seconds: Math.max(
@@ -1194,7 +1490,7 @@ export function WorkoutPage() {
                                   ),
                                 })
                               }
-                              className="w-11 h-9 rounded-[7px] surface-raised font-mono-num text-[15px] text-center outline-none"
+                              className="w-11 h-9 rounded-[7px] surface-raised font-mono-num text-[16px] sm:text-[15px] text-center outline-none"
                             />
                             <button
                               type="button"
@@ -1226,6 +1522,7 @@ export function WorkoutPage() {
                               type="number"
                               inputMode="numeric"
                               value={set.reps ?? 8}
+                              onFocus={(e) => e.currentTarget.select()}
                               onChange={(e) =>
                                 updateDraftSet(activeItem.slot.id, idx, {
                                   reps: Math.max(
@@ -1234,7 +1531,7 @@ export function WorkoutPage() {
                                   ),
                                 })
                               }
-                              className="w-11 h-9 rounded-[7px] surface-raised font-mono-num text-[15px] text-center outline-none"
+                              className="w-11 h-9 rounded-[7px] surface-raised font-mono-num text-[16px] sm:text-[15px] text-center outline-none"
                             />
                             <button
                               type="button"
@@ -1476,13 +1773,23 @@ export function WorkoutPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handleConfirmFinish()}
-              className="w-full h-12 rounded-[10px] bg-[var(--accent)] text-[var(--accent-ink)] font-semibold text-[15px]"
-            >
-              {t('workout.summaryConfirm')}
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleShareWorkoutCard()}
+                className="h-12 rounded-[10px] surface-raised border border-[var(--border-strong)] text-[var(--text-primary)] font-medium text-[14px] flex items-center justify-center gap-2"
+              >
+                <Share2 size={17} strokeWidth={1.75} />
+                <span>{t('workout.shareCardBtn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmFinish()}
+                className="h-12 rounded-[10px] btn-accent font-semibold text-[15px]"
+              >
+                {t('workout.summaryConfirm')}
+              </button>
+            </div>
           </div>
         </div>
       )}

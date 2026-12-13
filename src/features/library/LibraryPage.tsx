@@ -74,7 +74,7 @@ export function LibraryPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('library.search')}
-            className="w-full h-11 ps-10 pe-3 rounded-[10px] surface-raised text-[14px] outline-none focus:border-[var(--accent)]"
+            className="w-full h-11 ps-10 pe-3 rounded-[10px] surface-raised text-[16px] sm:text-[14px] outline-none focus:border-[var(--accent)]"
           />
         </div>
 

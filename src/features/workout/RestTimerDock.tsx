@@ -2,36 +2,7 @@ import { Clock, MoreHorizontal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApp } from '../../app/AppContext';
-
-function playCompletionSignal(): void {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate([150, 80, 150]);
-    }
-  } catch {
-    // Ignore vibration errors
-  }
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(740, ctx.currentTime);
-    gain.gain.setValueAtTime(0.09, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.36);
-  } catch {
-    // Ignore audio context blocks on iOS without gesture
-  }
-}
+import { playRestDoneChime } from '../../domain/audioAlert';
 
 export function RestTimerDock() {
   const { t } = useTranslation();
@@ -60,7 +31,7 @@ export function RestTimerDock() {
       setRemainingSec(diff);
       if (diff === 0 && beepedForRef.current !== restEndsAtMs) {
         beepedForRef.current = restEndsAtMs;
-        playCompletionSignal();
+        playRestDoneChime();
       }
     };
 
@@ -89,14 +60,20 @@ export function RestTimerDock() {
 
   return (
     <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] inset-x-0 z-30 md:bottom-4 md:start-64 md:end-4 md:max-w-xl md:mx-auto px-2.5 pb-1.5 pointer-events-none">
-      <div className="relative pointer-events-auto rounded-[14px] bg-[var(--bg-deepest)]/95 backdrop-blur-md border border-[var(--border-strong)] shadow-lg overflow-hidden">
+      <div
+        className={`relative pointer-events-auto rounded-[14px] bg-[var(--bg-deepest)]/95 backdrop-blur-md border shadow-lg overflow-hidden transition-colors duration-200 ${
+          isDone
+            ? 'border-[var(--positive)]/70'
+            : 'border-[var(--border-strong)]'
+        }`}
+      >
         {/* Progress strip */}
-        <div className="h-[2px] w-full bg-[var(--bg-raised)]">
+        <div className="h-[2px] w-full bg-[var(--bg-raised)] overflow-hidden">
           <div
-            className={`h-full transition-[width] duration-200 ${
+            className={`gauge-fill ${
               isDone ? 'bg-[var(--positive)]' : 'bg-[var(--accent)]'
             }`}
-            style={{ width: `${progressPct}%` }}
+            style={{ transform: `scaleX(${progressPct / 100})` }}
           />
         </div>
 
